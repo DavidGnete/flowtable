@@ -76,6 +76,13 @@ func TestResolve(t *testing.T) {
 		}},
 		{"valores inválidos se ignoran", `{"preset":"horno","brand":"red","text":"#FFF","background":"#ffffff;}body{","font":"comic","radius":"x","layout":"grid"}`, func() Theme { return horno }},
 		{"onBrand guardado se ignora", `{"preset":"horno","onBrand":"#000000"}`, func() Theme { return horno }},
+		{"logo y portada válidos", `{"preset":"horno","logoKey":"stores/0b6f3c1e-2a4d-4c8e-9f10-1a2b3c4d5e6f/9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d.jpg","coverKey":"demo/portada.jpg"}`, func() Theme {
+			t := horno
+			t.LogoKey = "stores/0b6f3c1e-2a4d-4c8e-9f10-1a2b3c4d5e6f/9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d.jpg"
+			t.CoverKey = "demo/portada.jpg"
+			return t
+		}},
+		{"llaves de imagen inválidas se ignoran", `{"preset":"horno","logoKey":"../../etc/passwd","coverKey":"https://otro.com/x.jpg"}`, func() Theme { return horno }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,6 +102,16 @@ func TestContrast(t *testing.T) {
 	}
 	if r := Contrast("nope", "#ffffff"); r != 1 {
 		t.Errorf("color inválido = %.2f, want 1", r)
+	}
+}
+
+func TestImageKeysAreNullWhenEmpty(t *testing.T) {
+	out, err := json.Marshal(Resolve([]byte(`{"preset":"barra","coverKey":"demo/portada.jpg"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(`"logoKey":null`)) || !bytes.Contains(out, []byte(`"coverKey":"demo/portada.jpg"`)) {
+		t.Fatalf("tema = %s", out)
 	}
 }
 

@@ -16,6 +16,9 @@ export type Theme = {
   font: Font;
   radius: Radius;
   layout: Layout;
+  /** Llaves de imagen (POST /panel/images) del logo y la portada; null si no hay. */
+  logoKey?: string | null;
+  coverKey?: string | null;
 };
 
 export type PublicStore = {

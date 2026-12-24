@@ -339,3 +339,29 @@ Ruta base `/panel`. Sin login: `/panel` lista los locales y deja crear uno;
 
 Precios en pantalla con `formatCOP`. El dueño escribe pesos ("28000"); el panel
 convierte a centavos.
+
+## 5. Cambios posteriores (integración, endurecimiento)
+
+Códigos de error agregados (el frontend debe traducirlos):
+
+| Código | HTTP | Dónde | Mensaje sugerido |
+|---|---|---|---|
+| `TOO_MANY_PENDING` | 429 | `POST /public/orders` | "Hay demasiados pedidos sin pagar en esta mesa. Pide ayuda en la caja." |
+| `IMAGE_TOO_MANY_PIXELS` | 422 | `POST /panel/images` | "Esa foto es demasiado grande. Usa una de menos de 24 megapíxeles." |
+| `BUSY` | 503 | `POST /panel/images` | "Estamos procesando otras fotos. Intenta de nuevo en unos segundos." |
+| `RATE_LIMITED` | 429 | `POST /panel/images` | "Subiste muchas fotos seguidas. Espera un minuto." |
+| `FORBIDDEN_ORIGIN` | 403 | panel, métodos que cambian datos | "Esta acción solo se puede hacer desde el panel." |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | panel, cuerpo que no es JSON ni multipart | — |
+| `INVALID_IMAGE_KEY` | 422 | `PUT /panel/theme` (logo, portada), productos | — |
+| `VALIDATION_ERROR`, `INVALID_CATEGORY`, `INVALID_IDS`, `SKU_TAKEN`, `CATEGORY_HAS_ORDERS`, `*_NOT_FOUND`, `IMAGE_TOO_LARGE` | | panel (owner-backend) | ver `frontend/lib/panel/errors.ts` |
+
+Seguimiento y SSE público:
+- `GET /public/orders/{trackingToken}` responde 404 `ORDER_NOT_FOUND` si el pedido tiene más de 7 días.
+- El stream público responde 404 si el pedido está `delivered`, `cancelled`, `expired` hace más de 2 h, o tiene más de 7 días. Si el pedido termina con el stream abierto, el servidor manda `order` y cierra. Cada conexión dura como máximo 2 h.
+- **Frontend:** con el pedido en un estado final, pasa `url = null` a `useEventStream` (si no, reintenta ante el 404 y muestra "Sin conexión").
+
+Tema: `logoKey` y `coverKey` (opcionales; `null` para quitar) en `PUT /panel/theme` y en el `Theme` del catálogo y del seguimiento (agente `branding`).
+
+Caja (agente `polish`):
+- `BoardOrder` tiene además `servicePointId: string`.
+- `POST /panel/orders/discard-pending` con `{"servicePointId"}` → 200 `{"cancelled": n}`. Cancela, por la máquina de estados y con motivo "Descartado desde la caja", los pedidos de ese punto en `awaiting_payment`, pago en caja y sin pagar. Errores: 404 `POINT_NOT_FOUND` (otro local o inexistente), 400 `INVALID_REQUEST`, 401 `NO_STORE`.

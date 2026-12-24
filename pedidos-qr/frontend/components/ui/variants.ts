@@ -15,7 +15,7 @@ export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 export type ButtonSize = "md" | "lg" | "xl";
 
 const buttonBase =
-  "inline-flex items-center justify-center gap-2 rounded-ui font-semibold whitespace-nowrap select-none " +
+  "inline-flex items-center justify-center gap-2 rounded-ui font-semibold whitespace-nowrap select-none [&_svg]:shrink-0 " +
   "transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 " +
   "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ui-text";
 
@@ -60,7 +60,7 @@ const badgeTones: Record<BadgeTone, string> = {
 
 export function badgeClasses(tone: BadgeTone = "neutral"): string {
   return cx(
-    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold leading-none",
+    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-sm font-semibold leading-none whitespace-nowrap",
     badgeTones[tone],
   );
 }

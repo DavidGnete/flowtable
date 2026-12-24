@@ -52,6 +52,7 @@ type env struct {
 	app, admin *pgxpool.Pool
 	public     http.Handler
 	panel      http.Handler
+	svc        *service
 }
 
 func newEnv(t *testing.T) *env {
@@ -60,12 +61,13 @@ func newEnv(t *testing.T) *env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	s := newService(app, log)
-	s.limiter = newRateLimiter(10_000, time.Minute) // el límite se prueba aparte
+	s.limiter = newRateLimiter(10_000, time.Minute)             // el límite se prueba aparte
+	s.maxPendingPerPoint, s.maxPendingPerStore = 10_000, 10_000 // los topes también
 	pub := chi.NewRouter()
 	s.publicRoutes(pub)
 	pan := chi.NewRouter()
 	s.panelRoutes(pan)
-	return &env{app: app, admin: admin, public: pub, panel: pan}
+	return &env{app: app, admin: admin, public: pub, panel: pan, svc: s}
 }
 
 func (e *env) newStore(t *testing.T, o storeOpts) fixture {
@@ -561,6 +563,7 @@ func TestRateLimit(t *testing.T) {
 	f := e.newStore(t, defaultOpts)
 	g := e.newStore(t, defaultOpts)
 	s := newService(e.app, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.maxPendingPerPoint, s.maxPendingPerStore = 10_000, 10_000
 	r := chi.NewRouter()
 	s.publicRoutes(r)
 
@@ -831,4 +834,18 @@ func TestNotify(t *testing.T) {
 		t.Fatal(rec.Body.String())
 	}
 	waitFor(id)
+
+	// Descartar pendientes avisa por cada pedido cancelado.
+	_, pending := e.create(t, f.basicOrder())
+	waitFor(pending)
+	var point uuid.UUID
+	for _, o := range e.board(t, f.id).Orders {
+		if o.ID == pending {
+			point = o.ServicePointID
+		}
+	}
+	if rec := e.discard(t, f.id, point); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body.String())
+	}
+	waitFor(pending)
 }

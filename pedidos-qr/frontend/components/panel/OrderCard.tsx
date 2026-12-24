@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
+import { Badge, Button, Card, Dialog, Input } from "@/components/ui";
+import { formatCOP } from "@/lib/money";
 import {
   canCancel,
   cancelNeedsReason,
@@ -10,26 +12,13 @@ import {
   minutesSince,
   minutesUntil,
   primaryAction,
-  type Column,
   type PrimaryAction,
 } from "@/lib/panel/board";
-import { formatCOP } from "@/lib/money";
 import type { BoardOrder } from "@/lib/panel/types";
-
-import { Button, inputClass } from "./ui";
-
-const toneBorder: Record<Column["tone"], string> = {
-  due: "border-p-due",
-  new: "border-p-new",
-  prep: "border-p-prep",
-  ready: "border-p-ready",
-  muted: "border-p-border",
-};
 
 type Props = {
   order: BoardOrder;
   hasPreparation: boolean;
-  tone: Column["tone"];
   fresh: boolean;
   busy: boolean;
   now: number;
@@ -42,7 +31,6 @@ type Props = {
 export function OrderCard({
   order,
   hasPreparation,
-  tone,
   fresh,
   busy,
   now,
@@ -57,124 +45,157 @@ export function OrderCard({
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState("");
   const needsReason = cancelNeedsReason(order.status);
+  const formId = useId();
+
+  function closeCancel() {
+    setCancelOpen(false);
+    setReason("");
+  }
 
   return (
-    <article
+    <Card
+      as="article"
+      padding="none"
+      highlight={fresh}
       onClick={onTouch}
       onFocus={onTouch}
       aria-label={`${head.title}, pedido ${order.number}`}
-      className={`flex flex-col gap-3 rounded-xl border-l-8 bg-p-surface p-4 shadow-sm ${toneBorder[tone]} ${
-        fresh ? "ring-4 ring-p-new" : ""
-      }`}
+      className="flex flex-col"
     >
-      {fresh && (
-        <p className="self-start rounded-full bg-p-new px-3 py-1 text-sm font-bold text-p-on-action">
-          Nuevo · toca para quitar el aviso
-        </p>
-      )}
+      <div className="flex flex-col gap-4 p-5">
+        {fresh && (
+          <Badge tone="new" className="self-start">
+            Nuevo · toca para quitar el aviso
+          </Badge>
+        )}
 
-      <header className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-[length:var(--text-order)] leading-none font-black">{head.title}</p>
-          <p className="mt-1 font-semibold">
-            {head.subtitle} · {order.customerName}
+        <header>
+          {/* Si el punto y los minutos no caben juntos, los minutos bajan de línea (el punto nunca se parte). */}
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 text-4xl leading-none font-bold tracking-tight break-words">{head.title}</p>
+            <p className="shrink-0 pt-1 font-semibold whitespace-nowrap">{elapsedLabel(minutes)}</p>
+          </div>
+          <p className="mt-2 text-ui-muted">
+            <span className="font-semibold text-ui-text">{head.subtitle}</span> · {order.customerName}
           </p>
-        </div>
-        <p className="text-right text-p-muted">
-          <span className="block font-semibold text-p-text">{elapsedLabel(minutes)}</span>
           {order.status === "awaiting_payment" && (
-            <span className="block text-sm">
-              Vence en {minutesUntil(order.expiresAt, now, offset)} min
-            </span>
+            <p className="text-sm text-ui-muted">Vence en {minutesUntil(order.expiresAt, now, offset)} min</p>
           )}
+        </header>
+
+        {(order.verifyAge || order.latePayment) && (
+          <div className="flex flex-wrap gap-2">
+            {order.verifyAge && <Badge tone="alert">Verificar edad</Badge>}
+            {order.latePayment && <Badge tone="alert">Pago tardío</Badge>}
+          </div>
+        )}
+
+        <ul className="flex flex-col gap-2 border-t border-ui-border pt-4">
+          {order.items.map((it, i) => (
+            <li key={i}>
+              <span className="text-lg font-semibold">
+                {it.quantity} × {it.name}
+              </span>
+              {it.modifiers.length > 0 && (
+                <span className="block text-ui-muted">{it.modifiers.join(", ")}</span>
+              )}
+              {it.notes && <span className="block text-ui-muted italic">Nota: {it.notes}</span>}
+            </li>
+          ))}
+        </ul>
+        {order.notes && (
+          <p className="rounded-ui bg-ui-subtle px-3 py-2 italic">Nota del pedido: {order.notes}</p>
+        )}
+
+        <p className="flex flex-wrap items-center justify-between gap-2 border-t border-ui-border pt-4">
+          <Badge tone={order.paid ? "ready" : "due"}>{order.paid ? "Pagado" : "Sin pagar"}</Badge>
+          <span className="text-xl font-bold tabular-nums">{formatCOP(order.totalCents)}</span>
         </p>
-      </header>
 
-      {(order.verifyAge || order.latePayment) && (
-        <div className="flex flex-wrap gap-2">
-          {order.verifyAge && (
-            <span className="rounded-md border-2 border-p-alert px-2 py-1 font-bold text-p-alert">
-              Verificar edad
-            </span>
-          )}
-          {order.latePayment && (
-            <span className="rounded-md border-2 border-p-alert px-2 py-1 font-bold text-p-alert">
-              Pago tardío
-            </span>
-          )}
-        </div>
-      )}
+        {action && (
+          <Button
+            size="xl"
+            fullWidth
+            loading={busy}
+            // En columnas angostas el texto ("Confirmar pago · $115.500") baja de línea en vez de salirse.
+            className="px-3! py-2 leading-tight text-balance whitespace-normal! xl:text-lg"
+            onClick={(e) => {
+              e.stopPropagation();
+              onAction(action);
+            }}
+          >
+            <ActionLabel label={action.label} />
+          </Button>
+        )}
 
-      <ul className="flex flex-col gap-1">
-        {order.items.map((it, i) => (
-          <li key={i}>
-            <span className="text-lg font-bold">
-              {it.quantity} × {it.name}
-            </span>
-            {it.modifiers.length > 0 && <span className="block text-p-muted">{it.modifiers.join(", ")}</span>}
-            {it.notes && <span className="block italic">Nota: {it.notes}</span>}
-          </li>
-        ))}
-      </ul>
-      {order.notes && <p className="rounded-md bg-p-background p-2 italic">Nota del pedido: {order.notes}</p>}
-
-      <p className="flex items-center justify-between border-t-2 border-p-border pt-2">
-        <span className={order.paid ? "font-semibold text-p-ready" : "font-semibold text-p-due"}>
-          {order.paid ? "Pagado" : "Por cobrar en caja"}
-        </span>
-        <span className="text-xl font-bold">{formatCOP(order.totalCents)}</span>
-      </p>
-
-      {action && (
-        <Button
-          variant="primary"
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation();
-            onAction(action);
-          }}
-          className="min-h-14 text-lg"
-        >
-          {busy ? "Guardando…" : action.label}
-        </Button>
-      )}
+        {canCancel(order.status) && (
+          <Button
+            variant="ghost"
+            className="-mt-2 self-center text-sm text-ui-muted"
+            disabled={busy}
+            onClick={() => setCancelOpen(true)}
+          >
+            Cancelar pedido
+          </Button>
+        )}
+      </div>
 
       {canCancel(order.status) && (
-        <details
+        <Dialog
           open={cancelOpen}
-          onToggle={(e) => setCancelOpen((e.target as HTMLDetailsElement).open)}
-          className="text-p-muted"
+          onClose={closeCancel}
+          title={`¿Cancelar el pedido #${order.number}?`}
+          description="El cliente verá que el local canceló su pedido."
+          footer={
+            <>
+              <Button variant="ghost" onClick={closeCancel}>
+                Volver
+              </Button>
+              <Button
+                type="submit"
+                form={formId}
+                variant="danger"
+                disabled={busy || (needsReason && !reason.trim())}
+              >
+                Cancelar pedido #{order.number}
+              </Button>
+            </>
+          }
         >
-          <summary className="min-h-11 cursor-pointer content-center">Más opciones</summary>
           <form
-            className="mt-2 flex flex-col gap-2"
+            id={formId}
             onSubmit={(e) => {
               e.preventDefault();
               if (needsReason && !reason.trim()) return;
               onCancel(reason.trim() || undefined);
-              setCancelOpen(false);
-              setReason("");
+              closeCancel();
             }}
           >
-            <label className="flex flex-col gap-1 text-p-text">
-              <span className="font-semibold">
-                {needsReason ? "Motivo de la cancelación (obligatorio)" : "Motivo (opcional)"}
-              </span>
-              <input
-                className={inputClass}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                maxLength={140}
-                required={needsReason}
-                placeholder="Ejemplo: el cliente se fue"
-              />
-            </label>
-            <Button type="submit" variant="danger" disabled={busy || (needsReason && !reason.trim())}>
-              Cancelar pedido #{order.number}
-            </Button>
+            <Input
+              label="Motivo de la cancelación"
+              optional={!needsReason}
+              hint={needsReason ? "Es obligatorio porque el pedido ya está pagado." : undefined}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={140}
+              required={needsReason}
+              placeholder="Ejemplo: el cliente se fue"
+            />
           </form>
-        </details>
+        </Dialog>
       )}
-    </article>
+    </Card>
+  );
+}
+
+/** "Confirmar pago · $115.500" en dos líneas (acción y monto) para que quepa en columnas angostas. */
+function ActionLabel({ label }: { label: string }) {
+  const [verb, amount] = label.split(" · ");
+  if (!amount) return label;
+  return (
+    <span className="flex flex-col items-center">
+      <span>{verb}</span>
+      <span className="text-base font-semibold tabular-nums opacity-90">{amount}</span>
+    </span>
   );
 }

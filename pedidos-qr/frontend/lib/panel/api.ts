@@ -149,5 +149,12 @@ export const transitionOrder = (slug: string, oid: string, to: OrderStatus, reas
     body: reason ? { to, reason } : { to },
   });
 
+/** Cancela los pedidos sin pagar (pago en caja) de un punto. */
+export const discardPending = (slug: string, servicePointId: string) =>
+  json<{ cancelled: number }>(slug, "/orders/discard-pending", {
+    method: "POST",
+    body: { servicePointId },
+  });
+
 /** Ruta del stream de pedidos (para useEventStream, con X-Store-Slug). */
 export const BOARD_STREAM_URL = `${BASE}/orders/stream`;

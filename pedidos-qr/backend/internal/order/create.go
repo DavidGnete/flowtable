@@ -79,6 +79,12 @@ func (s *service) createOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, s.log, "create order", err)
 		return
 	}
+	// El formato del token se valida antes del limitador (hallazgo M5): así
+	// el mapa del limitador solo guarda llaves cortas y bien formadas.
+	if !tenant.ValidToken(req.QRToken) {
+		writeError(w, r, s.log, "create order", errQRNotFound())
+		return
+	}
 	if !s.limiter.Allow("ip:"+clientIP(r), "qr:"+req.QRToken) {
 		httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED",
 			"Hiciste muchos pedidos seguidos. Espera un minuto e intenta de nuevo.")
@@ -244,6 +250,16 @@ func (s *service) create(ctx context.Context, key uuid.UUID, req CreateRequest) 
 		number, err := q.NextOrderNumber(ctx, settings.BusinessDate)
 		if err != nil {
 			return fmt.Errorf("next number: %w", err)
+		}
+		// Tope de pendientes (M4). Va después de NextOrderNumber, que bloquea
+		// el contador del local hasta el final de la transacción: las
+		// creaciones del mismo local cuentan una tras otra.
+		pending, err := q.CountPendingOrders(ctx, point.ID)
+		if err != nil {
+			return fmt.Errorf("count pending: %w", err)
+		}
+		if pending.AtPoint >= s.maxPendingPerPoint || pending.InStore >= s.maxPendingPerStore {
+			return errTooManyPending()
 		}
 		row, err := q.InsertOrder(ctx, orderdb.InsertOrderParams{
 			ServicePointID: point.ID,

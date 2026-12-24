@@ -1,0 +1,83 @@
+# Proxy de borde del piloto: TLS automático (Let's Encrypt), cabeceras de
+# seguridad y reparto entre la API (/api/*) y Next.js (todo lo demás).
+# DOMAIN y ACME_EMAIL llegan como variables de entorno (deploy/compose.prod.yaml).
+
+{
+	email {$ACME_EMAIL}
+	# Sin panel de administración expuesto.
+	admin off
+
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 60s
+			# Sin tiempo de escritura: cortaría las conexiones SSE.
+			# idle (keep-alive entre peticiones) muy por encima del ping de 20 s.
+			idle 5m
+		}
+	}
+}
+
+# El cliente nunca elige la IP que ve la API (hallazgo A1): Caddy no confía
+# en ningún X-Forwarded-For entrante (no hay trusted_proxies) y además lo
+# reemplaza de forma explícita con la IP de la conexión TCP.
+(client_ip) {
+	header_up X-Forwarded-For {remote_host}
+	header_up X-Real-IP {remote_host}
+	header_up -Forwarded
+}
+
+{$DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+		-X-Powered-By
+	}
+
+	# Fotos y formularios: nada más grande que esto llega a la API.
+	request_body {
+		max_size 12MB
+	}
+
+	# La API directo, sin pasar por Next: así el SSE no se almacena en
+	# ningún búfer intermedio.
+	handle /api/* {
+		reverse_proxy api:8080 {
+			import client_ip
+			# Entrega cada evento apenas llega (SSE).
+			flush_interval -1
+			transport http {
+				dial_timeout 5s
+				# Sin read_timeout/response_header_timeout largos: el SSE
+				# manda un ping cada 20 s y la conexión vive mientras tanto.
+				keepalive 2m
+			}
+		}
+	}
+
+	handle {
+		# Compresión solo para las páginas (nunca para text/event-stream).
+		encode zstd gzip
+		reverse_proxy web:3000 {
+			import client_ip
+		}
+	}
+
+	# Log de acceso en JSON (CloudWatch). Hallazgo P12: los tokens del QR y
+	# de seguimiento van en la ruta; se enmascaran, igual que la query.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(/(?:m|pedido|catalog|orders)/)[^/?]+|(\?).*" "${1}${2}***"
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+}

@@ -226,7 +226,7 @@ func TestPanelStreamLimitPerStore(t *testing.T) {
 	h := NewHub("", quietLog())
 	storeID := uuid.New()
 	for range maxPanelStreamsPerStore {
-		_, cancel, ok := h.subscribe(storeID, nil, func(map[*subscriber]struct{}, int) bool { return true })
+		_, cancel, ok := h.subscribe(storeID, nil, "", func(usage) bool { return true })
 		if !ok {
 			t.Fatal("subscribe")
 		}

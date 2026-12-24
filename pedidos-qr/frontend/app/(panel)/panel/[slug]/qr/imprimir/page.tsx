@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PrintScreen } from "@/components/panel/PrintScreen";
-import { Loading } from "@/components/panel/ui";
+import { Loading } from "@/components/panel/feedback";
 import { isValidSlug } from "@/lib/panel/labels";
 
 export const metadata: Metadata = { title: "Imprimir QR" };

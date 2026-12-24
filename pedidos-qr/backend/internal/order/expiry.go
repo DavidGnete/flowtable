@@ -51,9 +51,30 @@ func ExpireDue(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) (int, 
 	return total, nil
 }
 
-// StartExpiryWorker arranca en una goroutine la tarea que vence pedidos cada
-// 30 s y vuelve de inmediato. Se detiene cuando ctx termina.
+// StartExpiryWorker arranca en goroutines la tarea que vence pedidos cada
+// 30 s y la de retención (borra nombres de clientes viejos) cada hora, y
+// vuelve de inmediato. Se detienen cuando ctx termina.
 func StartExpiryWorker(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+	go func() {
+		t := time.NewTicker(RetentionInterval)
+		defer t.Stop()
+		for {
+			runCtx, cancel := context.WithTimeout(ctx, RetentionInterval/2)
+			n, err := ScrubCustomerNames(runCtx, pool, log)
+			cancel()
+			switch {
+			case err != nil && ctx.Err() == nil:
+				log.ErrorContext(ctx, "retention worker", "error", err)
+			case n > 0:
+				log.InfoContext(ctx, "customer names scrubbed", "count", n)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
 	go func() {
 		t := time.NewTicker(ExpiryInterval)
 		defer t.Stop()

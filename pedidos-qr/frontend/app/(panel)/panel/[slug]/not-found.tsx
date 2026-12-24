@@ -1,12 +1,18 @@
 import Link from "next/link";
 
+import { buttonClasses, EmptyState } from "@/components/ui";
+
 export default function StoreNotFound() {
   return (
-    <div className="flex flex-col items-start gap-3 py-8">
-      <h1 className="text-2xl font-bold">No encontramos ese local</h1>
-      <Link href="/panel" className="inline-flex min-h-11 items-center underline">
-        Ver mis locales
-      </Link>
-    </div>
+    <EmptyState
+      className="mt-8"
+      title="No encontramos ese local"
+      description="Puede que el enlace esté mal escrito. Elige uno de tus locales."
+      action={
+        <Link href="/panel" className={buttonClasses()}>
+          Ver mis locales
+        </Link>
+      }
+    />
   );
 }

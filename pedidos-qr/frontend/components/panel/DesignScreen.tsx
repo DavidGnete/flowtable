@@ -1,12 +1,16 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 
 import { ProductItem } from "@/components/catalog/ProductItem";
+import { StoreHeader } from "@/components/catalog/StoreHeader";
+import { Button, buttonClasses, Card, ChoiceGroup, cx, Notice, PageHeader } from "@/components/ui";
 import type { Product, Theme } from "@/lib/catalog/types";
 import { catalogTitle } from "@/lib/copy";
 import { themeFontVariables } from "@/lib/fonts";
-import { getCatalog, getStore, getTheme, saveTheme } from "@/lib/panel/api";
+import { imageURL } from "@/lib/images";
+import { getCatalog, getStore, getTheme, saveTheme, uploadImage } from "@/lib/panel/api";
 import { brandWarning, contrastMessage, onBrand } from "@/lib/panel/contrast";
 import { ApiError, errorText } from "@/lib/panel/errors";
 import { fontInfo, layoutInfo, presetInfo, radiusInfo } from "@/lib/panel/labels";
@@ -15,7 +19,10 @@ import { useResource } from "@/lib/panel/use-resource";
 import presets from "@/lib/theme/presets.json";
 import { themeStyle } from "@/lib/theme/style";
 
-import { Button, Card, LoadError, Loading, Notice, PageTitle } from "./ui";
+import { LoadError, Loading } from "./feedback";
+import { PhotoIcon } from "./icons";
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 type PresetName = keyof typeof presets;
 
@@ -34,6 +41,8 @@ function previewTheme(t: Theme): Theme {
     font: t.font,
     radius: t.radius,
     layout: t.layout,
+    logoKey: t.logoKey ?? null,
+    coverKey: t.coverKey ?? null,
   } as Theme;
 }
 
@@ -69,7 +78,11 @@ function DesignEditor({
   categories: AdminCategory[];
 }) {
   const [theme, setTheme] = useState<Theme>(initial);
-  const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string; suggested?: string } | null>(null);
+  const [msg, setMsg] = useState<{
+    tone: "success" | "error";
+    text: string;
+    suggested?: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const warning = brandWarning(theme.brand);
 
@@ -100,9 +113,14 @@ function DesignEditor({
         layout: theme.layout,
         font: theme.font,
         radius: theme.radius,
+        logoKey: theme.logoKey ?? null,
+        coverKey: theme.coverKey ?? null,
       });
       setTheme(saved);
-      setMsg({ tone: "ok", text: "Guardamos el diseño. Tus clientes ya lo ven así." });
+      setMsg({
+        tone: "success",
+        text: "Guardamos el diseño. Tus clientes ya lo ven así.",
+      });
     } catch (err) {
       if (err instanceof ApiError && err.code === "THEME_CONTRAST") {
         const s = err.details.suggestedBrand;
@@ -120,40 +138,49 @@ function DesignEditor({
   }
 
   return (
-    <div>
-      <PageTitle hint="Elige un estilo de partida y ajústalo. A la derecha ves cómo queda.">Diseño</PageTitle>
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        className="pb-0"
+        title="Diseño"
+        description="Elige un estilo de partida y ajústalo a tu marca. En la vista previa ves cómo queda en el celular."
+      />
+      <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <div className="flex flex-col gap-6">
-          <Card>
+          <Card as="section" padding="lg">
             <fieldset>
-              <legend className="mb-3 text-lg font-bold">Estilo</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <legend className="font-ui-title text-lg font-bold">Estilo</legend>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {presetInfo.map((p) => {
                   const colors = isPreset(p.value) ? presets[p.value] : presets.vitrina;
+                  const selected = theme.preset === p.value;
                   return (
                     <label
                       key={p.value}
-                      className={`flex min-h-16 cursor-pointer items-center gap-3 rounded-lg border-2 p-3 ${
-                        theme.preset === p.value ? "border-p-action bg-p-background" : "border-p-border"
-                      }`}
+                      className={cx(
+                        "flex min-h-16 cursor-pointer items-center gap-3 rounded-ui border p-3 transition-colors",
+                        "has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ui-text",
+                        selected
+                          ? "border-ui-accent ring-1 ring-ui-accent"
+                          : "border-ui-border hover:border-ui-field",
+                      )}
                     >
                       <input
                         type="radio"
                         name="preset"
-                        checked={theme.preset === p.value}
+                        checked={selected}
                         onChange={() => pickPreset(p.value)}
-                        className="size-5"
+                        className="sr-only"
                       />
                       <span
-                        aria-hidden="true"
-                        className="flex size-10 shrink-0 items-center justify-center rounded-md border border-p-border"
+                        aria-hidden
+                        className="grid size-11 shrink-0 place-items-center rounded-ui border border-ui-border"
                         style={{ background: colors.background }}
                       >
                         <span className="size-5 rounded-full" style={{ background: colors.brand }} />
                       </span>
-                      <span>
+                      <span className="min-w-0">
                         <span className="block font-semibold">{p.label}</span>
-                        <span className="text-sm text-p-muted">{p.hint}</span>
+                        <span className="text-sm text-ui-muted">{p.hint}</span>
                       </span>
                     </label>
                   );
@@ -162,69 +189,70 @@ function DesignEditor({
             </fieldset>
           </Card>
 
-          <Card>
-            <label className="flex flex-col gap-2">
-              <span className="text-lg font-bold">Color de tu marca</span>
-              <span className="text-sm text-p-muted">Se usa en los botones y la categoría elegida.</span>
-              <span className="flex items-center gap-3">
-                <input
-                  type="color"
-                  value={theme.brand}
-                  onChange={(e) => change({ brand: e.target.value.toLowerCase() })}
-                  className="h-12 w-20 cursor-pointer rounded-lg border-2 border-p-border bg-p-surface"
-                />
-                <span className="font-mono">{theme.brand}</span>
-              </span>
+          <Card as="section" padding="lg" aria-labelledby="marca-titulo">
+            <h2 id="marca-titulo" className="font-ui-title text-lg font-bold">
+              Logo y portada <span className="text-sm font-normal text-ui-muted">(opcional)</span>
+            </h2>
+            <p className="mt-1 text-ui-muted">Así tus clientes reconocen tu local apenas escanean el QR.</p>
+            <div className="mt-5 flex flex-col gap-6">
+              <ImageField
+                slug={slug}
+                kind="logo"
+                value={theme.logoKey ?? null}
+                onChange={(logoKey) => change({ logoKey })}
+              />
+              <ImageField
+                slug={slug}
+                kind="cover"
+                value={theme.coverKey ?? null}
+                onChange={(coverKey) => change({ coverKey })}
+              />
+            </div>
+          </Card>
+
+          <Card as="section" padding="lg">
+            <label htmlFor="brand-color" className="font-ui-title text-lg font-bold">
+              Color de tu marca
             </label>
-            {warning && (
-              <div className="mt-3">
-                <Notice tone="error">{warning}</Notice>
-              </div>
-            )}
+            <p className="mt-1 text-ui-muted">Se usa en los botones y en la categoría elegida.</p>
+            <div className="mt-4 flex items-center gap-3">
+              <input
+                id="brand-color"
+                type="color"
+                value={theme.brand}
+                onChange={(e) => change({ brand: e.target.value.toLowerCase() })}
+                className="h-12 w-20 cursor-pointer rounded-ui border border-ui-field bg-ui-surface p-1"
+              />
+              <span className="font-mono text-ui-muted">{theme.brand}</span>
+            </div>
+            {warning && <Notice tone="error" title={warning} className="mt-4" />}
           </Card>
 
-          <Card>
-            <fieldset>
-              <legend className="mb-3 text-lg font-bold">Cómo se ven los productos</legend>
-              <div className="flex flex-col gap-2">
-                {layoutInfo.map((l) => (
-                  <label
-                    key={l.value}
-                    className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border-2 px-3 ${
-                      theme.layout === l.value ? "border-p-action bg-p-background" : "border-p-border"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="layout"
-                      checked={theme.layout === l.value}
-                      onChange={() => change({ layout: l.value })}
-                      className="size-5"
-                    />
-                    <span>
-                      <span className="font-semibold">{l.label}</span>{" "}
-                      <span className="text-sm text-p-muted">{l.hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+          <Card as="section" padding="lg">
+            <ChoiceGroup
+              legend="Cómo se ven los productos"
+              name="layout"
+              grid
+              options={layoutInfo}
+              value={theme.layout}
+              onChange={(v) => change({ layout: v })}
+            />
           </Card>
 
-          <Card>
-            <details>
-              <summary className="min-h-11 cursor-pointer content-center text-lg font-bold">
-                Letra y esquinas
+          <Card as="section" padding="lg">
+            <details className="group">
+              <summary className="min-h-11 cursor-pointer content-center font-ui-title text-lg font-bold">
+                Letra y esquinas <span className="text-sm font-normal text-ui-muted">(opcional)</span>
               </summary>
-              <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                <OptionGroup
+              <div className="mt-4 flex flex-col gap-6">
+                <ChoiceGroup
                   legend="Letra"
                   name="font"
                   options={fontInfo}
                   value={theme.font}
                   onChange={(v) => change({ font: v })}
                 />
-                <OptionGroup
+                <ChoiceGroup
                   legend="Esquinas"
                   name="radius"
                   options={radiusInfo}
@@ -236,66 +264,161 @@ function DesignEditor({
           </Card>
 
           {msg && (
-            <Notice tone={msg.tone}>
-              {msg.text}
-              {msg.suggested && (
-                <Button className="mt-2 flex" onClick={() => change({ brand: msg.suggested })}>
-                  <span aria-hidden="true" className="size-5 rounded" style={{ background: msg.suggested }} />
-                  Usar este color ({msg.suggested})
-                </Button>
-              )}
-            </Notice>
+            <Notice
+              tone={msg.tone}
+              title={msg.text}
+              action={
+                msg.suggested ? (
+                  <Button variant="secondary" onClick={() => change({ brand: msg.suggested })}>
+                    <span aria-hidden className="size-5 rounded-full" style={{ background: msg.suggested }} />
+                    Usar {msg.suggested}
+                  </Button>
+                ) : undefined
+              }
+            />
           )}
           <Button
-            variant="primary"
+            size="lg"
             onClick={save}
-            disabled={busy || warning !== null}
-            className="min-h-12 self-start text-lg"
+            loading={busy}
+            disabled={warning !== null}
+            className="sm:self-start"
           >
             {busy ? "Guardando…" : "Guardar diseño"}
           </Button>
         </div>
 
-        <aside aria-label="Vista previa" className="lg:sticky lg:top-4 lg:self-start">
-          <p className="mb-2 font-semibold text-p-muted">Vista previa en un celular</p>
-          <Preview theme={previewTheme(theme)} storeName={storeName} businessType={businessType} categories={categories} />
+        <aside aria-label="Vista previa" className="lg:sticky lg:top-6 lg:self-start">
+          <p className="mb-3 text-sm font-semibold text-ui-muted">Vista previa en un celular</p>
+          <Preview
+            theme={previewTheme(theme)}
+            storeName={storeName}
+            businessType={businessType}
+            categories={categories}
+          />
         </aside>
       </div>
     </div>
   );
 }
 
-function OptionGroup<V extends string>({
-  legend,
-  name,
-  options,
+const imageCopy = {
+  logo: {
+    title: "Tu logo",
+    hint: "Sube tu logo. Se ve redondo junto al nombre de tu local; queda mejor si es cuadrado.",
+    upload: "Subir logo",
+    replace: "Cambiar logo",
+    remove: "Quitar logo",
+  },
+  cover: {
+    title: "Foto de portada",
+    hint: "Tu local, tu plato estrella o tu vitrina. Va arriba del catálogo; usa una foto horizontal.",
+    upload: "Subir portada",
+    replace: "Cambiar portada",
+    remove: "Quitar portada",
+  },
+} as const;
+
+/** Subir, ver y quitar el logo o la portada. Se guarda con "Guardar diseño". */
+function ImageField({
+  slug,
+  kind,
   value,
   onChange,
 }: {
-  legend: string;
-  name: string;
-  options: { value: V; label: string }[];
-  value: string;
-  onChange: (v: V) => void;
+  slug: string;
+  kind: "logo" | "cover";
+  value: string | null;
+  onChange: (key: string | null) => void;
 }) {
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const copy = imageCopy[kind];
+  const src = imageURL(value);
+  const titleId = `${kind}-titulo`;
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError("La imagen pesa más de 5 MB. Usa una más liviana.");
+      return;
+    }
+    setUploading(true);
+    try {
+      onChange(await uploadImage(slug, file));
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  const box = kind === "logo" ? "size-24 rounded-full" : "aspect-video w-full max-w-60 rounded-ui-lg sm:w-60";
+
   return (
-    <fieldset>
-      <legend className="mb-2 font-semibold">{legend}</legend>
-      <div className="flex flex-col gap-1">
-        {options.map((o) => (
-          <label key={o.value} className="flex min-h-11 cursor-pointer items-center gap-2">
-            <input
-              type="radio"
-              name={name}
-              checked={value === o.value}
-              onChange={() => onChange(o.value)}
-              className="size-5"
+    <div role="group" aria-labelledby={titleId}>
+      <h3 id={titleId} className="font-semibold">
+        {copy.title}
+      </h3>
+      <p className="mt-0.5 text-sm text-ui-muted">{copy.hint}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-5">
+        {src ? (
+          <span
+            className={cx(
+              "relative block shrink-0 overflow-hidden border border-ui-border",
+              box,
+              kind === "logo" && "bg-white",
+            )}
+          >
+            <Image
+              src={src}
+              alt={kind === "logo" ? "Tu logo" : "Tu foto de portada"}
+              fill
+              sizes={kind === "logo" ? "96px" : "240px"}
+              className={kind === "logo" ? "object-contain p-[6%]" : "object-cover"}
             />
-            {o.label}
+          </span>
+        ) : (
+          <span
+            aria-hidden
+            className={cx(
+              "grid shrink-0 place-items-center border border-dashed border-ui-field bg-ui-subtle text-ui-muted",
+              box,
+            )}
+          >
+            <PhotoIcon width={28} height={28} />
+          </span>
+        )}
+        <div className="flex flex-col items-start gap-2">
+          <label
+            className={buttonClasses({
+              variant: "secondary",
+              className: "cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-ui-text",
+            })}
+          >
+            {uploading ? "Subiendo…" : src ? copy.replace : copy.upload}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              disabled={uploading}
+              onChange={(e) => {
+                void onFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
           </label>
-        ))}
+          {src && (
+            <Button variant="ghost" className="text-ui-muted" onClick={() => onChange(null)}>
+              {copy.remove}
+            </Button>
+          )}
+          <span className="text-sm text-ui-muted">JPG, PNG o WebP de hasta 5 MB.</span>
+        </div>
       </div>
-    </fieldset>
+      {error && <Notice tone="error" title={error} className="mt-4" />}
+    </div>
   );
 }
 
@@ -339,31 +462,34 @@ function Preview({
     .map((c) => ({
       id: c.id,
       name: c.name,
-      products: c.products.slice(0, 4).map(
-        (p): Product => ({
-          id: p.id,
-          name: p.name,
-          description: p.description ?? "",
-          priceCents: p.priceCents,
-          imageKey: p.imageKey,
-          isAvailable: p.isAvailable,
-          isAgeRestricted: p.isAgeRestricted,
-          modifierGroups: [],
-        }),
-      ),
+      products: c.products.slice(0, 4).map((p): Product => ({
+        id: p.id,
+        name: p.name,
+        description: p.description ?? "",
+        priceCents: p.priceCents,
+        imageKey: p.imageKey,
+        isAvailable: p.isAvailable,
+        isAgeRestricted: p.isAgeRestricted,
+        modifierGroups: [],
+      })),
     }));
-  const sections = real.length > 0 ? real : [{ id: "sample", name: "Categoría de ejemplo", products: sample }];
+  const sections =
+    real.length > 0 ? real : [{ id: "sample", name: "Categoría de ejemplo", products: sample }];
   const layout = theme.layout;
 
   return (
     <div
       style={themeStyle(theme)}
-      className={`${themeFontVariables} font-t-body h-160 w-full max-w-90 overflow-y-auto rounded-[28px] border-8 border-p-text bg-t-background text-t-text`}
+      className={`${themeFontVariables} ui-cliente font-t-body h-160 w-full max-w-90 overflow-y-auto rounded-[28px] border-8 border-ui-text bg-t-background shadow-ui-float text-t-text`}
     >
-      <div className="px-4 pt-6 pb-2">
-        <p className="font-t-title text-2xl leading-tight font-bold">{storeName}</p>
-        <p className="mt-1 text-t-muted">{catalogTitle(businessType)}</p>
-      </div>
+      <StoreHeader
+        name={storeName}
+        title={catalogTitle(businessType)}
+        logoKey={theme.logoKey}
+        coverKey={theme.coverKey}
+        coverSizes="344px"
+        compact
+      />
       <div className="flex gap-2 overflow-hidden px-4 py-2">
         {sections.map((s, i) => (
           <span

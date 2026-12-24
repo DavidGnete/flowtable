@@ -41,7 +41,12 @@ const messages: Record<string, string> = {
   ALREADY_PAID: "Este pedido ya estaba pagado.",
   INVALID_TRANSITION: "Ese pedido cambió de estado. Ya actualizamos el tablero.",
   REASON_REQUIRED: "Escribe el motivo de la cancelación.",
-  RATE_LIMITED: "Vas muy rápido. Espera un momento e intenta de nuevo.",
+  // En el panel, solo la subida de fotos responde RATE_LIMITED (contracts.md §5).
+  RATE_LIMITED: "Subiste muchas fotos seguidas. Espera un minuto e intenta de nuevo.",
+  IMAGE_TOO_MANY_PIXELS: "Esa foto es demasiado grande. Usa una de menos de 24 megapíxeles.",
+  BUSY: "Estamos procesando otras fotos. Intenta de nuevo en unos segundos.",
+  FORBIDDEN_ORIGIN: "Esta acción solo se puede hacer desde el panel. Abre el panel y vuelve a intentarlo.",
+  UNSUPPORTED_MEDIA_TYPE: "No pudimos enviar los datos. Recarga la página e intenta de nuevo.",
 };
 
 // Para estos códigos el mensaje de la API es más preciso (dice qué campo falla).

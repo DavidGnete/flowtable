@@ -27,6 +27,9 @@ export type ThemeInput = {
   layout?: Theme["layout"];
   font?: Theme["font"];
   radius?: Theme["radius"];
+  /** Si no viene, se conserva la guardada; null la quita. */
+  logoKey?: string | null;
+  coverKey?: string | null;
 };
 
 export type AdminModifier = { id: string; name: string; priceCents: number; isAvailable: boolean };
@@ -95,13 +98,7 @@ export type Point = {
 };
 
 export type OrderStatus =
-  | "awaiting_payment"
-  | "received"
-  | "preparing"
-  | "ready"
-  | "delivered"
-  | "cancelled"
-  | "expired";
+  "awaiting_payment" | "received" | "preparing" | "ready" | "delivered" | "cancelled" | "expired";
 
 export type OrderItem = {
   name: string;
@@ -116,6 +113,8 @@ export type BoardOrder = {
   id: string;
   number: number;
   status: OrderStatus;
+  /** Punto QR del pedido (para descartar los pendientes de un punto). */
+  servicePointId: string;
   pointLabel: string;
   pointKind: string;
   fulfillment: Fulfillment;
@@ -131,4 +130,8 @@ export type BoardOrder = {
   expiresAt: string;
 };
 
-export type Board = { orders: BoardOrder[]; hasPreparation: boolean; serverTime: string };
+export type Board = {
+  orders: BoardOrder[];
+  hasPreparation: boolean;
+  serverTime: string;
+};

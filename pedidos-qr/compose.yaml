@@ -47,12 +47,15 @@ services:
       APP_ENV: development
       LOG_LEVEL: ${LOG_LEVEL:-debug}
       HTTP_ADDR: ":8080"
-      # Panel sin login: solo desarrollo (la API no arranca con esto en producción).
-      PANEL_DEV_MODE: ${PANEL_DEV_MODE:-true}
+      # Panel sin login: apagado salvo que .env diga PANEL_DEV_MODE=true. La API
+      # se niega a arrancar con él en producción o con una URL pública.
+      PANEL_DEV_MODE: ${PANEL_DEV_MODE:-false}
       MEDIA_DIR: /data/media
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
-      # El contenedor web (Next) reenvía /api: solo de esa red se cree X-Forwarded-For.
-      TRUSTED_PROXIES: 172.16.0.0/12
+      # Solo el contenedor web (Next, IP fija abajo) es de confianza para
+      # X-Forwarded-For. Tu equipo y los celulares entran por la puerta de
+      # enlace de Docker y no pueden inventar su IP.
+      TRUSTED_PROXIES: 172.30.240.10/32
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -82,6 +85,9 @@ services:
       - "${WEB_BIND:-127.0.0.1}:3000:3000"
     depends_on:
       api: { condition: service_started }
+    networks:
+      default:
+        ipv4_address: 172.30.240.10
     develop:
       watch:
         - path: ./frontend
@@ -92,6 +98,12 @@ services:
           action: rebuild
         - path: ./frontend/pnpm-lock.yaml
           action: rebuild
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.240.0/24
 
 volumes:
   pgdata:

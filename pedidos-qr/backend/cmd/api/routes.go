@@ -14,6 +14,7 @@ import (
 	"pedidos-qr/backend/internal/media"
 	"pedidos-qr/backend/internal/order"
 	"pedidos-qr/backend/internal/platform/config"
+	"pedidos-qr/backend/internal/platform/httpx"
 	"pedidos-qr/backend/internal/realtime"
 	"pedidos-qr/backend/internal/tenant"
 )
@@ -40,6 +41,8 @@ func routes(d deps) func(chi.Router) {
 		})
 
 		r.Route("/panel", func(r chi.Router) {
+			// Las rutas que cambian datos solo se aceptan desde el propio sitio (CSRF).
+			r.Use(httpx.SameOrigin)
 			// Listar y crear locales sin login: solo en el modo de desarrollo.
 			if d.cfg.PanelDevMode {
 				tenant.StoreRoutes(r, d.pool, d.log)

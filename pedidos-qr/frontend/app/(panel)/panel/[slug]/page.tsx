@@ -2,7 +2,7 @@ import { Suspense } from "react";
 
 import { HomeScreen } from "@/components/panel/HomeScreen";
 import { SlugPage } from "@/components/panel/SlugPage";
-import { Loading } from "@/components/panel/ui";
+import { Loading } from "@/components/panel/feedback";
 
 export default function StoreHomePage({ params }: PageProps<"/panel/[slug]">) {
   return (

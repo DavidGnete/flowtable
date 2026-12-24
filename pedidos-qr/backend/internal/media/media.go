@@ -3,6 +3,7 @@ package media
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -34,9 +36,13 @@ const (
 	// MaxSide es el lado mayor, en píxeles, de la imagen guardada.
 	MaxSide = 1200
 	// maxPixels evita "bombas" de descompresión: una imagen pequeña en bytes
-	// que ocupa gigas al decodificarla.
-	maxPixels   = 50_000_000
-	jpegQuality = 82
+	// que ocupa gigas al decodificarla (hallazgo M2). 24 MP alcanza para las
+	// fotos de cualquier celular.
+	maxPixels = 24_000_000
+	// maxDecodeBytes es la memoria máxima de la imagen decodificada, según
+	// su modelo de color (una de 16 bits por canal ocupa el doble).
+	maxDecodeBytes = maxPixels * 4
+	jpegQuality    = 82
 )
 
 const uuidRe = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
@@ -65,6 +71,11 @@ func KeyAllowedFor(key string, storeID uuid.UUID) bool {
 // En AWS se reemplazará por S3 sin cambiar las rutas.
 type Store struct {
 	dir string
+	// uploads limita las subidas por local y por minuto (M2).
+	uploads *uploadLimiter
+	// decodeWait es cuánto espera una subida por un cupo de decodificación
+	// antes de responder 503 BUSY.
+	decodeWait time.Duration
 }
 
 // NewStore crea la carpeta si no existe.
@@ -76,7 +87,7 @@ func NewStore(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("media dir: %w", err)
 	}
-	return &Store{dir: abs}, nil
+	return &Store{dir: abs, uploads: newUploadLimiter(maxUploadsPerMinute, time.Minute), decodeWait: defaultDecodeWait}, nil
 }
 
 // ErrInvalidImage indica que los bytes no son una imagen JPEG, PNG o WebP
@@ -128,8 +139,11 @@ func Reencode(data []byte) ([]byte, error) {
 		return nil, ErrInvalidImage
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width*cfg.Height > maxPixels {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return nil, ErrInvalidImage
+	}
+	if !fitsMemory(cfg) {
+		return nil, ErrImageTooBig
 	}
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -183,6 +197,11 @@ func (s *Store) upload(log *slog.Logger) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusUnauthorized, "NO_STORE", "No encontramos ese local.")
 			return
 		}
+		if !s.uploads.Allow(id.StoreID) {
+			w.Header().Set("Retry-After", "60")
+			httpx.WriteError(w, http.StatusTooManyRequests, "RATE_LIMITED", "Subiste muchas fotos seguidas. Espera un minuto e intenta de nuevo.")
+			return
+		}
 		// Margen para los encabezados del multipart; el archivo se mide aparte.
 		r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBytes+64<<10)
 		data, err := readFilePart(r)
@@ -195,7 +214,21 @@ func (s *Store) upload(log *slog.Logger) http.HandlerFunc {
 			httpx.WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "Adjunta la foto en el campo «file».")
 			return
 		}
+		// Semáforo global: pocas decodificaciones a la vez (M2).
+		waitCtx, cancel := context.WithTimeout(r.Context(), s.decodeWait)
+		release, err := acquireDecode(waitCtx)
+		cancel()
+		if err != nil {
+			w.Header().Set("Retry-After", "5")
+			httpx.WriteError(w, http.StatusServiceUnavailable, "BUSY", "Estamos procesando muchas fotos. Intenta de nuevo en unos segundos.")
+			return
+		}
 		key, err := s.Save(id.StoreID, data)
+		release()
+		if errors.Is(err, ErrImageTooBig) {
+			httpx.WriteError(w, http.StatusUnprocessableEntity, "IMAGE_TOO_MANY_PIXELS", "La foto es demasiado grande. Usa una de máximo 24 megapíxeles.")
+			return
+		}
 		if errors.Is(err, ErrInvalidImage) {
 			httpx.WriteError(w, http.StatusUnprocessableEntity, "INVALID_IMAGE", "No pudimos leer la foto. Usa una imagen JPG, PNG o WebP.")
 			return

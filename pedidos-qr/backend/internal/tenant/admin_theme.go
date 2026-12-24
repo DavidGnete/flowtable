@@ -10,20 +10,53 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"pedidos-qr/backend/internal/media"
 	"pedidos-qr/backend/internal/platform/httpx"
 	"pedidos-qr/backend/internal/tenant/tenantdb"
 	"pedidos-qr/backend/internal/tenant/theme"
 )
 
 // themeInput es el cuerpo de PUT /panel/theme. Lo que no venga sale del preset.
+// logoKey y coverKey: si no vienen se conserva lo guardado; null o "" los quita.
 type themeInput struct {
-	Preset string `json:"preset"`
-	Brand  string `json:"brand,omitempty"`
-	Layout string `json:"layout,omitempty"`
-	Font   string `json:"font,omitempty"`
-	Radius string `json:"radius,omitempty"`
+	Preset   string          `json:"preset"`
+	Brand    string          `json:"brand"`
+	Layout   string          `json:"layout"`
+	Font     string          `json:"font"`
+	Radius   string          `json:"radius"`
+	LogoKey  json.RawMessage `json:"logoKey"`
+	CoverKey json.RawMessage `json:"coverKey"`
+}
+
+// storedTheme es lo que se guarda en stores.theme.
+type storedTheme struct {
+	Preset   string `json:"preset"`
+	Brand    string `json:"brand,omitempty"`
+	Layout   string `json:"layout,omitempty"`
+	Font     string `json:"font,omitempty"`
+	Radius   string `json:"radius,omitempty"`
+	LogoKey  string `json:"logoKey,omitempty"`
+	CoverKey string `json:"coverKey,omitempty"`
+}
+
+// imageKeyInput resuelve logoKey/coverKey del cuerpo. current es lo guardado.
+// ok=false si la llave no es una imagen del propio local ni de la demo.
+func imageKeyInput(raw json.RawMessage, current theme.ImageKey, storeID uuid.UUID) (string, bool) {
+	if raw == nil {
+		return string(current), true
+	}
+	var k *string
+	if err := json.Unmarshal(raw, &k); err != nil {
+		return "", false
+	}
+	if k == nil || strings.TrimSpace(*k) == "" {
+		return "", true
+	}
+	key := strings.TrimSpace(*k)
+	return key, media.KeyAllowedFor(key, storeID)
 }
 
 // ContrastFailure es un par de colores del tema que no llega a theme.MinContrast.
@@ -86,7 +119,39 @@ func (h *adminHandler) putTheme(w http.ResponseWriter, r *http.Request) {
 		invalid(w, "preset", "Elige un estilo de la lista.")
 		return
 	}
-	raw, err := json.Marshal(in)
+	save := storedTheme{Preset: in.Preset, Brand: in.Brand, Layout: in.Layout, Font: in.Font, Radius: in.Radius}
+	// Las imágenes que no vengan se conservan: se lee el tema guardado.
+	var current theme.Theme
+	if in.LogoKey == nil || in.CoverKey == nil {
+		row, err := tenantdb.New(h.pool).GetPanelStore(r.Context(), id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.WriteError(w, http.StatusUnauthorized, "NO_STORE", "No encontramos ese local.")
+			return
+		}
+		if err != nil {
+			h.internal(w, r, "get theme", err)
+			return
+		}
+		current = theme.Resolve(row.Theme)
+	}
+	for _, f := range []struct {
+		name string
+		raw  json.RawMessage
+		cur  theme.ImageKey
+		dst  *string
+	}{
+		{"logoKey", in.LogoKey, current.LogoKey, &save.LogoKey},
+		{"coverKey", in.CoverKey, current.CoverKey, &save.CoverKey},
+	} {
+		key, ok := imageKeyInput(f.raw, f.cur, id)
+		if !ok {
+			writeErrorDetails(w, http.StatusUnprocessableEntity, "INVALID_IMAGE_KEY",
+				"Esa imagen no es de tu local. Súbela de nuevo.", map[string]any{"field": f.name})
+			return
+		}
+		*f.dst = key
+	}
+	raw, err := json.Marshal(save)
 	if err != nil {
 		h.internal(w, r, "marshal theme", err)
 		return

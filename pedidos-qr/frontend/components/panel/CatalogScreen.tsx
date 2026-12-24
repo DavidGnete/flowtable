@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useState, type FormEvent } from "react";
 
+import { Badge, Button, Card, EmptyState, Input, Notice, PageHeader } from "@/components/ui";
+import { RowSwitch } from "@/components/ui/RowSwitch";
 import { imageURL } from "@/lib/images";
 import { formatCOP } from "@/lib/money";
 import {
@@ -20,17 +22,27 @@ import { moveItem } from "@/lib/panel/product-form";
 import type { AdminCategory, AdminProduct } from "@/lib/panel/types";
 import { useResource } from "@/lib/panel/use-resource";
 
+import { ConfirmDialog, RenameDialog, type ConfirmRequest, type RenameRequest } from "./dialogs";
+import { LoadError, Loading } from "./feedback";
+import { DownIcon, ListIcon, PencilIcon, PhotoIcon, PlusIcon, UpIcon } from "./icons";
 import { ProductForm } from "./ProductForm";
-import { Button, Card, inputClass, LoadError, Loading, Notice, PageTitle, Toggle } from "./ui";
 
 type Editing = { product: AdminProduct | null; categoryId: string } | null;
+
+const NEW_CATEGORY_ID = "nueva-categoria";
+const iconButton = "w-11 shrink-0 px-0!";
 
 export function CatalogScreen({ slug }: { slug: string }) {
   const catalog = useResource(`catalog:${slug}`, () => getCatalog(slug));
   const [editing, setEditing] = useState<Editing>(null);
-  const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [msg, setMsg] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [renaming, setRenaming] = useState<RenameRequest | null>(null);
 
   if (catalog.error && !catalog.data) return <LoadError message={catalog.error} onRetry={catalog.reload} />;
   if (!catalog.data) return <Loading />;
@@ -45,7 +57,10 @@ export function CatalogScreen({ slug }: { slug: string }) {
         categoryId={editing.categoryId}
         onCancel={() => setEditing(null)}
         onDone={() => {
-          setMsg({ tone: "ok", text: editing.product ? "Guardamos el producto." : "Creamos el producto." });
+          setMsg({
+            tone: "success",
+            text: editing.product ? "Guardamos el producto." : "Creamos el producto.",
+          });
           setEditing(null);
           catalog.reload();
         }}
@@ -59,7 +74,7 @@ export function CatalogScreen({ slug }: { slug: string }) {
     setBusy(true);
     try {
       await fn();
-      if (ok) setMsg({ tone: "ok", text: ok });
+      if (ok) setMsg({ tone: "success", text: ok });
     } catch (err) {
       setMsg({ tone: "error", text: errorText(err) });
       catalog.reload();
@@ -72,37 +87,60 @@ export function CatalogScreen({ slug }: { slug: string }) {
   const patchCategory = (id: string, fn: (c: AdminCategory) => AdminCategory) =>
     catalog.setData((prev) => prev?.map((c) => (c.id === id ? fn(c) : c)));
   const patchProduct = (cid: string, pid: string, fn: (p: AdminProduct) => AdminProduct) =>
-    patchCategory(cid, (c) => ({ ...c, products: c.products.map((p) => (p.id === pid ? fn(p) : p)) }));
+    patchCategory(cid, (c) => ({
+      ...c,
+      products: c.products.map((p) => (p.id === pid ? fn(p) : p)),
+    }));
 
   async function addCategory(e: FormEvent) {
     e.preventDefault();
     const name = newName.trim();
-    if (!name) return setMsg({ tone: "error", text: "Escribe el nombre de la categoría. Ejemplo: Pizzas." });
+    if (!name)
+      return setMsg({
+        tone: "error",
+        text: "Escribe el nombre de la categoría. Ejemplo: Pizzas.",
+      });
     await run(async () => {
       const c = await createCategory(slug, name);
       catalog.setData((prev) => [...(prev ?? []), { ...c, products: c.products ?? [] }]);
       setNewName("");
-    }, `Creamos la categoría "${name}".`);
+    }, `Creamos la categoría “${name}”.`);
   }
 
   function moveCategory(index: number, dir: -1 | 1) {
     const next = moveItem(categories, index, dir);
     replaceCategories(next);
-    void run(() => reorderCategories(slug, next.map((c) => c.id)));
+    void run(() =>
+      reorderCategories(
+        slug,
+        next.map((c) => c.id),
+      ),
+    );
   }
 
   function moveProduct(c: AdminCategory, index: number, dir: -1 | 1) {
     const products = moveItem(c.products, index, dir);
     patchCategory(c.id, (x) => ({ ...x, products }));
-    void run(() => reorderProducts(slug, c.id, products.map((p) => p.id)));
+    void run(() =>
+      reorderProducts(
+        slug,
+        c.id,
+        products.map((p) => p.id),
+      ),
+    );
   }
 
   function renameCategory(c: AdminCategory) {
-    const name = window.prompt("Nuevo nombre de la categoría", c.name)?.trim();
-    if (!name || name === c.name) return;
-    void run(async () => {
-      const updated = await updateCategory(slug, c.id, { name });
-      patchCategory(c.id, (x) => ({ ...x, name: updated.name }));
+    setRenaming({
+      title: "Cambiar nombre de la categoría",
+      label: "Nombre de la categoría",
+      value: c.name,
+      maxLength: 60,
+      onSave: (name) =>
+        void run(async () => {
+          const updated = await updateCategory(slug, c.id, { name });
+          patchCategory(c.id, (x) => ({ ...x, name: updated.name }));
+        }),
     });
   }
 
@@ -117,173 +155,267 @@ export function CatalogScreen({ slug }: { slug: string }) {
     if (c.products.length > 0) {
       setMsg({
         tone: "error",
-        text: `"${c.name}" todavía tiene productos. Archívalos o muévelos a otra categoría antes de borrarla.`,
+        text: `“${c.name}” todavía tiene productos. Archívalos o muévelos a otra categoría antes de borrarla.`,
       });
       return;
     }
-    if (!window.confirm(`¿Borrar la categoría "${c.name}"?`)) return;
-    void run(async () => {
-      await deleteCategory(slug, c.id);
-      catalog.setData((prev) => prev?.filter((x) => x.id !== c.id));
-    }, `Borramos "${c.name}".`);
+    setConfirm({
+      title: `¿Borrar la categoría “${c.name}”?`,
+      description: "Está vacía, así que tus clientes no notarán nada.",
+      confirmLabel: "Borrar categoría",
+      onConfirm: () =>
+        void run(async () => {
+          await deleteCategory(slug, c.id);
+          catalog.setData((prev) => prev?.filter((x) => x.id !== c.id));
+        }, `Borramos “${c.name}”.`),
+    });
   }
 
   function toggleAvailable(c: AdminCategory, p: AdminProduct, isAvailable: boolean) {
     void run(async () => {
       const updated = await setAvailability(slug, p.id, isAvailable);
-      patchProduct(c.id, p.id, (x) => ({ ...x, isAvailable: updated.isAvailable }));
+      patchProduct(c.id, p.id, (x) => ({
+        ...x,
+        isAvailable: updated.isAvailable,
+      }));
     });
   }
 
   function archive(c: AdminCategory, p: AdminProduct) {
-    if (!window.confirm(`¿Archivar "${p.name}"? Dejará de aparecer en tu catálogo. Los pedidos anteriores no cambian.`)) {
-      return;
-    }
-    void run(async () => {
-      await archiveProduct(slug, p.id);
-      patchCategory(c.id, (x) => ({ ...x, products: x.products.filter((y) => y.id !== p.id) }));
-    }, `Archivamos "${p.name}".`);
+    setConfirm({
+      title: `¿Archivar “${p.name}”?`,
+      description: "Dejará de aparecer en tu catálogo. Los pedidos anteriores no cambian.",
+      confirmLabel: "Archivar producto",
+      onConfirm: () =>
+        void run(async () => {
+          await archiveProduct(slug, p.id);
+          patchCategory(c.id, (x) => ({
+            ...x,
+            products: x.products.filter((y) => y.id !== p.id),
+          }));
+        }, `Archivamos “${p.name}”.`),
+    });
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageTitle hint="Organiza tus productos por categorías. Los cambios se ven de inmediato en tus QR.">
-        Catálogo
-      </PageTitle>
+    <div className="mx-auto flex max-w-4xl flex-col gap-8">
+      <PageHeader
+        className="pb-0"
+        title="Catálogo"
+        description="Organiza tus productos por categorías. Los cambios se ven de inmediato en tus QR."
+      />
 
-      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
+      {msg && <Notice tone={msg.tone} title={msg.text} />}
 
       {categories.length === 0 && (
-        <Notice>Empieza creando una categoría, por ejemplo &quot;Pizzas&quot; o &quot;Bebidas&quot;. Luego agrega productos.</Notice>
+        <EmptyState
+          icon={<ListIcon />}
+          title="Aún no tienes categorías"
+          description="Empieza con una, por ejemplo “Pizzas” o “Bebidas”. Luego agrega tus productos."
+          action={
+            <Button onClick={() => document.getElementById(NEW_CATEGORY_ID)?.focus()}>
+              Crear mi primera categoría
+            </Button>
+          }
+        />
       )}
 
       {categories.map((c, ci) => (
-        <Card key={c.id} className={c.isActive ? "" : "opacity-80"}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-p-border pb-3">
-            <h2 className="text-xl font-bold">
-              {c.name}
-              {!c.isActive && <span className="ml-2 text-base font-semibold text-p-alert">(oculta)</span>}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <Toggle
+        <Card as="section" key={c.id} padding="none" aria-labelledby={`cat-${c.id}`}>
+          <div className="flex flex-col gap-2 border-b border-ui-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <h2 id={`cat-${c.id}`} className="truncate font-ui-title text-xl font-bold">
+                {c.name}
+              </h2>
+              {!c.isActive && <Badge>Oculta</Badge>}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <RowSwitch
+                label={`Mostrar ${c.name} a los clientes`}
                 checked={c.isActive}
                 onChange={(v) => toggleCategory(c, v)}
-                label={`Mostrar ${c.name} a los clientes`}
-                onText="Visible"
-                offText="Oculta"
+                stateLabels={["Visible", "Oculta"]}
                 disabled={busy}
+                className="sm:mr-2"
               />
-              <Button aria-label={`Subir ${c.name}`} disabled={busy || ci === 0} onClick={() => moveCategory(ci, -1)}>
-                ↑
-              </Button>
-              <Button
-                aria-label={`Bajar ${c.name}`}
-                disabled={busy || ci === categories.length - 1}
-                onClick={() => moveCategory(ci, 1)}
-              >
-                ↓
-              </Button>
-              <details className="relative">
-                <summary className="flex min-h-11 cursor-pointer items-center px-2 text-p-muted">Más</summary>
-                <div className="absolute right-0 z-10 mt-1 flex w-48 flex-col gap-2 rounded-lg border-2 border-p-border bg-p-surface p-2">
-                  <Button onClick={() => renameCategory(c)}>Cambiar nombre</Button>
-                  <Button variant="danger" onClick={() => removeCategory(c)}>
-                    Borrar categoría
-                  </Button>
-                </div>
-              </details>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  className={iconButton}
+                  aria-label={`Subir ${c.name}`}
+                  disabled={busy || ci === 0}
+                  onClick={() => moveCategory(ci, -1)}
+                >
+                  <UpIcon />
+                </Button>
+                <Button
+                  variant="ghost"
+                  className={iconButton}
+                  aria-label={`Bajar ${c.name}`}
+                  disabled={busy || ci === categories.length - 1}
+                  onClick={() => moveCategory(ci, 1)}
+                >
+                  <DownIcon />
+                </Button>
+                <Button
+                  variant="ghost"
+                  className={iconButton}
+                  aria-label={`Cambiar el nombre de ${c.name}`}
+                  onClick={() => renameCategory(c)}
+                >
+                  <PencilIcon />
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="px-3! text-sm text-ui-muted sm:text-base"
+                  onClick={() => removeCategory(c)}
+                >
+                  Borrar
+                </Button>
+              </div>
             </div>
           </div>
 
           {c.products.length === 0 ? (
-            <p className="py-4 text-p-muted">Aún no hay productos en esta categoría.</p>
+            <p className="px-5 py-6 text-ui-muted">Aún no hay productos en esta categoría.</p>
           ) : (
-            <ul className="divide-y-2 divide-p-border">
+            <ul className="divide-y divide-ui-border">
               {c.products.map((p, pi) => {
                 const img = imageURL(p.imageKey);
                 return (
-                  <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
-                    {img ? (
-                      <Image
-                        src={img}
-                        alt=""
-                        width={64}
-                        height={64}
-                        unoptimized
-                        className="size-16 rounded-lg object-cover"
-                      />
-                    ) : (
-                      <div className="flex size-16 items-center justify-center rounded-lg bg-p-background text-xs text-p-muted">
-                        Sin foto
+                  <li
+                    key={p.id}
+                    className="flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-4">
+                      {img ? (
+                        <Image
+                          src={img}
+                          alt=""
+                          width={56}
+                          height={56}
+                          unoptimized
+                          className="size-14 shrink-0 rounded-ui object-cover"
+                        />
+                      ) : (
+                        <div
+                          aria-hidden
+                          className="grid size-14 shrink-0 place-items-center rounded-ui bg-ui-subtle text-ui-muted"
+                        >
+                          <PhotoIcon />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className={p.isAvailable ? "font-semibold" : "font-semibold text-ui-muted"}>
+                          {p.name}
+                        </p>
+                        <p className="text-sm text-ui-muted">
+                          <span className="font-semibold text-ui-text tabular-nums">
+                            {formatCOP(p.priceCents)}
+                          </span>
+                          {p.modifierGroups?.length > 0 &&
+                            ` · ${p.modifierGroups.length} ${p.modifierGroups.length === 1 ? "grupo" : "grupos"} de opciones`}
+                          {p.isAgeRestricted && " · +18"}
+                        </p>
                       </div>
-                    )}
-                    <div className="min-w-40 flex-1">
-                      <p className="font-bold">{p.name}</p>
-                      <p className="text-p-muted">
-                        {formatCOP(p.priceCents)}
-                        {p.modifierGroups?.length > 0 && ` · ${p.modifierGroups.length} grupo(s) de opciones`}
-                        {p.isAgeRestricted && " · +18"}
-                      </p>
-                    </div>
-                    <Toggle
-                      checked={p.isAvailable}
-                      onChange={(v) => toggleAvailable(c, p, v)}
-                      label={`${p.name} disponible`}
-                      onText="Disponible"
-                      offText="Agotado"
-                      disabled={busy}
-                    />
-                    <div className="flex gap-1">
-                      <Button aria-label={`Subir ${p.name}`} disabled={busy || pi === 0} onClick={() => moveProduct(c, pi, -1)}>
-                        ↑
-                      </Button>
+                      {/* En celular, Editar va junto al nombre; las demás acciones, en la fila de abajo. */}
                       <Button
-                        aria-label={`Bajar ${p.name}`}
-                        disabled={busy || pi === c.products.length - 1}
-                        onClick={() => moveProduct(c, pi, 1)}
+                        variant="secondary"
+                        className="sm:hidden"
+                        onClick={() => setEditing({ product: p, categoryId: c.id })}
                       >
-                        ↓
+                        Editar
                       </Button>
                     </div>
-                    <Button onClick={() => setEditing({ product: p, categoryId: c.id })}>Editar</Button>
-                    <Button variant="danger" onClick={() => archive(c, p)} disabled={busy}>
-                      Archivar
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <RowSwitch
+                        label={`${p.name} disponible`}
+                        checked={p.isAvailable}
+                        onChange={(v) => toggleAvailable(c, p, v)}
+                        stateLabels={["Disponible", "Agotado"]}
+                        disabled={busy}
+                        className="sm:mr-2 sm:min-w-34"
+                      />
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          className={iconButton}
+                          aria-label={`Subir ${p.name}`}
+                          disabled={busy || pi === 0}
+                          onClick={() => moveProduct(c, pi, -1)}
+                        >
+                          <UpIcon />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className={iconButton}
+                          aria-label={`Bajar ${p.name}`}
+                          disabled={busy || pi === c.products.length - 1}
+                          onClick={() => moveProduct(c, pi, 1)}
+                        >
+                          <DownIcon />
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          className="max-sm:hidden"
+                          onClick={() => setEditing({ product: p, categoryId: c.id })}
+                        >
+                          Editar
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="px-3! text-sm text-ui-muted sm:text-base"
+                          aria-label={`Archivar ${p.name}`}
+                          onClick={() => archive(c, p)}
+                          disabled={busy}
+                        >
+                          Archivar
+                        </Button>
+                      </div>
+                    </div>
                   </li>
                 );
               })}
             </ul>
           )}
-          <Button
-            variant="primary"
-            className="mt-3"
-            onClick={() => {
-              setMsg(null);
-              setEditing({ product: null, categoryId: c.id });
-            }}
-          >
-            + Agregar producto a {c.name}
-          </Button>
+          <div className="border-t border-ui-border px-4 py-4 sm:px-5">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setMsg(null);
+                setEditing({ product: null, categoryId: c.id });
+              }}
+            >
+              <PlusIcon />
+              Agregar producto a {c.name}
+            </Button>
+          </div>
         </Card>
       ))}
 
-      <Card>
-        <form onSubmit={addCategory} className="flex flex-wrap items-end gap-3">
-          <label className="flex min-w-56 flex-1 flex-col gap-1">
-            <span className="font-semibold">Nueva categoría</span>
-            <input
-              className={inputClass}
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Ejemplo: Bebidas"
-              maxLength={60}
-            />
-          </label>
-          <Button type="submit" variant="primary" disabled={busy}>
+      <Card as="section" padding="lg" aria-labelledby="nueva-categoria-titulo">
+        <h2 id="nueva-categoria-titulo" className="sr-only">
+          Nueva categoría
+        </h2>
+        <form onSubmit={addCategory} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <Input
+            id={NEW_CATEGORY_ID}
+            className="flex-1"
+            label="Nueva categoría"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Ejemplo: Bebidas"
+            maxLength={60}
+          />
+          <Button type="submit" variant={categories.length === 0 ? "primary" : "secondary"} disabled={busy}>
+            <PlusIcon />
             Crear categoría
           </Button>
         </form>
       </Card>
+
+      <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />
+      <RenameDialog request={renaming} onClose={() => setRenaming(null)} />
     </div>
   );
 }

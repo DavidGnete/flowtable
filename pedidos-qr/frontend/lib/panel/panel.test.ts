@@ -26,6 +26,7 @@ function order(over: Partial<BoardOrder> = {}): BoardOrder {
     id: "o1",
     number: 12,
     status: "awaiting_payment",
+    servicePointId: "p7",
     pointLabel: "Mesa 7",
     pointKind: "table",
     fulfillment: "serve",
@@ -263,6 +264,18 @@ describe("errores", () => {
       error: { code: "THEME_CONTRAST", message: "", details: { pairs: ["onBrand/brand"] } },
     });
     expect(err.details.pairs).toEqual(["onBrand/brand"]);
+  });
+
+  it("traduce los errores de fotos y de seguridad sin jerga", () => {
+    const msg = (status: number, code: string) =>
+      parseApiError(status, { error: { code, message: "raw api text" } }).message;
+    expect(msg(422, "IMAGE_TOO_MANY_PIXELS")).toMatch(/24 megapíxeles/);
+    expect(msg(503, "BUSY")).toMatch(/unos segundos/);
+    expect(msg(429, "RATE_LIMITED")).toMatch(/muchas fotos seguidas/);
+    expect(msg(403, "FORBIDDEN_ORIGIN")).toMatch(/desde el panel/);
+    expect(msg(415, "UNSUPPORTED_MEDIA_TYPE")).toMatch(/Recarga la página/);
+    expect(msg(422, "INVALID_IMAGE_KEY")).toMatch(/Súbela de nuevo/);
+    expect(msg(404, "POINT_NOT_FOUND")).toMatch(/Recarga la página/);
   });
 
   it("errores de red", () => {

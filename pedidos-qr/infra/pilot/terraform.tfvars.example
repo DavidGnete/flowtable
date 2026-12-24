@@ -1,0 +1,29 @@
+# Copia a terraform.tfvars (está en .gitignore) y pon tus valores.
+# Todos los valores de este archivo son ficticios.
+
+region      = "us-east-1"
+project     = "pedidos-qr"
+environment = "production"
+
+# Dominio de la app (los QR apuntan aquí). Sin https:// ni /.
+domain_name = "pedidos.ejemplo.com"
+# Zona de Route 53 del dominio; vacío si el DNS está en otro proveedor.
+route53_zone_id = ""
+
+alert_email = "alertas@ejemplo.com"
+# acme_email = "tls@ejemplo.com"
+
+monthly_budget_usd = 50
+
+# Repositorio de GitHub que despliega (dueño/nombre).
+github_repository = "tu-usuario/pedidos-qr-kit"
+# false si la cuenta ya tiene el proveedor OIDC de GitHub.
+create_github_oidc_provider = true
+
+# t3.small (x86_64) por defecto. ARM más barato: t4g.small + instance_arch = "arm64"
+# (exige construir las imágenes para arm64 en deploy.yml).
+instance_type = "t3.small"
+instance_arch = "x86_64"
+
+db_instance_class        = "db.t4g.micro"
+db_backup_retention_days = 7

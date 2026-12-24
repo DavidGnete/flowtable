@@ -3,12 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { BOARD_STREAM_URL, confirmCash, getBoard, transitionOrder } from "@/lib/panel/api";
+import { Badge, Button, cx, Dialog, EmptyState, Notice, PageHeader, type BadgeTone } from "@/components/ui";
+import { BOARD_STREAM_URL, confirmCash, discardPending, getBoard, transitionOrder } from "@/lib/panel/api";
 import {
   clockOffset,
   deliveredOutsideColumns,
   groupByColumn,
   newOrderIds,
+  type Column,
   type PrimaryAction,
 } from "@/lib/panel/board";
 import { errorText } from "@/lib/panel/errors";
@@ -18,16 +20,32 @@ import { isNoStore } from "@/lib/panel/use-resource";
 import { useEventStream } from "@/lib/realtime/use-event-stream";
 import { useOnline } from "@/lib/use-online";
 
+import { LoadError, Loading } from "./feedback";
+import { ReceiptIcon, SoundIcon } from "./icons";
 import { OrderCard } from "./OrderCard";
-import { Button, LoadError, Loading, Notice } from "./ui";
 
-const toneText: Record<string, string> = {
-  due: "text-p-due border-p-due",
-  new: "text-p-new border-p-new",
-  prep: "text-p-prep border-p-prep",
-  ready: "text-p-ready border-p-ready",
-  muted: "text-p-muted border-p-border",
+const columnTone: Record<Column["tone"], BadgeTone> = {
+  due: "due",
+  new: "new",
+  prep: "prep",
+  ready: "ready",
+  muted: "neutral",
 };
+
+/** Pedidos sin pagar (pago en caja) agrupados por punto, solo los puntos con 2 o más. */
+type PendingGroup = { servicePointId: string; pointLabel: string; count: number };
+
+function pendingGroups(orders: BoardOrder[]): PendingGroup[] {
+  const byPoint = new Map<string, PendingGroup>();
+  for (const o of orders) {
+    if (o.status !== "awaiting_payment" || o.paymentMethod !== "counter" || o.paid) continue;
+    const g = byPoint.get(o.servicePointId);
+    if (g) g.count++;
+    else
+      byPoint.set(o.servicePointId, { servicePointId: o.servicePointId, pointLabel: o.pointLabel, count: 1 });
+  }
+  return [...byPoint.values()].filter((g) => g.count >= 2);
+}
 
 export function CashierScreen({ slug }: { slug: string }) {
   const router = useRouter();
@@ -40,6 +58,8 @@ export function CashierScreen({ slug }: { slug: string }) {
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState<PendingGroup | null>(null);
+  const [discardBusy, setDiscardBusy] = useState(false);
 
   const known = useRef<Set<string> | null>(null);
   const soundRef = useRef(false);
@@ -152,60 +172,98 @@ export function CashierScreen({ slug }: { slug: string }) {
     }
   }
 
+  async function confirmDiscard() {
+    if (!discarding) return;
+    const group = discarding;
+    setDiscardBusy(true);
+    setActionError(null);
+    try {
+      await discardPending(slug, group.servicePointId);
+      setDiscarding(null);
+    } catch (err) {
+      setDiscarding(null);
+      setActionError(`${group.pointLabel}: ${errorText(err)}`);
+    } finally {
+      setDiscardBusy(false);
+      void refresh();
+    }
+  }
+
+  const delivered = board ? deliveredOutsideColumns(board.orders, board.hasPreparation) : [];
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       {offline && (
-        <p
-          role="alert"
-          className="sticky top-0 z-20 rounded-lg bg-p-alert px-4 py-3 text-center text-lg font-bold text-p-on-action"
+        <Notice
+          tone="offline"
+          sticky
+          className="-mx-4 sm:mx-0 sm:rounded-ui sm:border"
+          title="Sin conexión. Los pedidos pueden no estar al día"
         >
-          Sin conexión. Los pedidos pueden no estar al día
-        </p>
+          Revisa el internet de este equipo. La caja se pondrá al día sola cuando vuelva.
+        </Notice>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Caja</h1>
-        {soundOn ? (
-          <p className="font-semibold text-p-ready">Turno iniciado · sonido activo</p>
-        ) : (
-          <Button variant="primary" onClick={startShift} className="min-h-14 px-6 text-lg">
-            Activar sonido y empezar turno
-          </Button>
-        )}
-      </div>
-      {soundError && <Notice tone="error">{soundError}</Notice>}
-      {actionError && <Notice tone="error">{actionError}</Notice>}
+      <PageHeader
+        className="pb-0"
+        title="Caja"
+        description="Los pedidos llegan aquí al instante. Toca el botón grande para avanzar cada uno."
+        actions={
+          soundOn ? (
+            <Badge tone="ready" className="min-h-11 px-4">
+              Turno iniciado · sonido activo
+            </Badge>
+          ) : (
+            <Button size="lg" onClick={startShift} className="max-sm:w-full whitespace-normal!">
+              <SoundIcon />
+              Activar sonido y empezar turno
+            </Button>
+          )
+        }
+      />
+      {soundError && <Notice tone="error" title={soundError} />}
+      {actionError && <Notice tone="error" title={actionError} />}
 
       {!board && loadError && <LoadError message={loadError} onRetry={() => void refresh()} />}
       {!board && !loadError && <Loading text="Cargando pedidos…" />}
 
-      {board && (
+      {board && board.orders.length === 0 && (
+        <EmptyState
+          icon={<ReceiptIcon />}
+          title="No hay pedidos por ahora"
+          description="Cuando un cliente pida desde un QR, aparecerá aquí al instante. Deja esta pantalla abierta."
+        />
+      )}
+
+      {board && board.orders.length > 0 && (
         <>
-          {board.orders.length === 0 && (
-            <p className="text-p-muted">
-              No hay pedidos por ahora. Cuando un cliente pida desde un QR, aparecerá aquí.
-            </p>
-          )}
           <div
-            className={`grid grid-cols-1 gap-4 md:grid-cols-2 ${
-              board.hasPreparation ? "xl:grid-cols-4" : "xl:grid-cols-3"
-            }`}
+            className={cx(
+              "grid grid-cols-1 gap-6 md:grid-cols-2",
+              board.hasPreparation ? "xl:grid-cols-4" : "xl:grid-cols-3",
+            )}
           >
             {groupByColumn(board.orders, board.hasPreparation).map(({ column, orders }) => (
-              <section key={column.id} aria-labelledby={`col-${column.id}`} className="flex flex-col gap-3">
+              <section key={column.id} aria-labelledby={`col-${column.id}`} className="flex flex-col gap-4">
                 <h2
                   id={`col-${column.id}`}
-                  className={`flex items-center justify-between border-b-4 pb-1 text-lg font-bold ${toneText[column.tone]}`}
+                  className="flex items-center justify-between gap-2 border-b border-ui-border pb-3"
                 >
-                  <span>{column.title}</span>
-                  <span>{orders.length}</span>
+                  <Badge tone={columnTone[column.tone]} className="text-base">
+                    {column.title}
+                  </Badge>
+                  <span className="text-lg font-bold text-ui-muted">{orders.length}</span>
                 </h2>
+                {orders.length === 0 && (
+                  <p className="rounded-ui-lg border border-dashed border-ui-border px-4 py-6 text-center text-sm text-ui-muted">
+                    Nada por aquí
+                  </p>
+                )}
                 {orders.map((o) => (
                   <OrderCard
                     key={o.id}
                     order={o}
                     hasPreparation={board.hasPreparation}
-                    tone={column.tone}
                     fresh={fresh.has(o.id)}
                     busy={busyId === o.id}
                     now={now}
@@ -215,20 +273,51 @@ export function CashierScreen({ slug }: { slug: string }) {
                     onCancel={(reason) => void act(o, { kind: "cancel", reason })}
                   />
                 ))}
+                {column.id === "due" &&
+                  pendingGroups(orders).map((g) => (
+                    <Button
+                      key={g.servicePointId}
+                      variant="secondary"
+                      fullWidth
+                      className="py-2 text-sm text-balance whitespace-normal!"
+                      onClick={() => setDiscarding(g)}
+                    >
+                      Descartar los {g.count} pedidos sin pagar de {g.pointLabel}
+                    </Button>
+                  ))}
               </section>
             ))}
           </div>
 
-          {deliveredOutsideColumns(board.orders, board.hasPreparation).length > 0 && (
-            <details className="rounded-xl border-2 border-p-border bg-p-surface p-4">
+          <Dialog
+            open={discarding !== null}
+            onClose={() => {
+              if (!discardBusy) setDiscarding(null);
+            }}
+            title={discarding ? `¿Descartar los pedidos sin pagar de ${discarding.pointLabel}?` : ""}
+            description="Úsalo cuando alguien hizo pedidos que nadie va a pagar. Los clientes verán que su pedido fue cancelado. Los pedidos ya pagados no se tocan."
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setDiscarding(null)} disabled={discardBusy}>
+                  Volver
+                </Button>
+                <Button variant="danger" onClick={() => void confirmDiscard()} disabled={discardBusy}>
+                  {discarding ? `Descartar ${discarding.count} pedidos` : "Descartar"}
+                </Button>
+              </>
+            }
+          />
+
+          {delivered.length > 0 && (
+            <details className="rounded-ui-lg border border-ui-border bg-ui-surface px-5 py-2 shadow-ui">
               <summary className="min-h-11 cursor-pointer content-center font-semibold">
-                Entregados en las últimas 3 horas (
-                {deliveredOutsideColumns(board.orders, board.hasPreparation).length})
+                Entregados en las últimas 3 horas ({delivered.length})
               </summary>
-              <ul className="mt-2 flex flex-col gap-1">
-                {deliveredOutsideColumns(board.orders, board.hasPreparation).map((o) => (
-                  <li key={o.id}>
-                    #{o.number} · {o.pointLabel} · {o.customerName}
+              <ul className="mb-3 divide-y divide-ui-border">
+                {delivered.map((o) => (
+                  <li key={o.id} className="py-2 text-ui-muted">
+                    <span className="font-semibold text-ui-text">#{o.number}</span> · {o.pointLabel} ·{" "}
+                    {o.customerName}
                   </li>
                 ))}
               </ul>

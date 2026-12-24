@@ -1,23 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
+import { buttonClasses, Card, Notice, PageHeader, Switch } from "@/components/ui";
 import { getCatalog, getStore, listPoints, updateStore } from "@/lib/panel/api";
 import { errorText } from "@/lib/panel/errors";
 import { notifyStoreChanged } from "@/lib/panel/events";
 import { useResource } from "@/lib/panel/use-resource";
 
+import { LoadError, Loading } from "./feedback";
+import { ExternalIcon, ListIcon, PaletteIcon, QrIcon, ReceiptIcon, SettingsIcon } from "./icons";
+import { SetupCard } from "./onboarding/SetupCard";
 import { panelLinks } from "./PanelNav";
-import { Card, LoadError, Loading, Notice, Toggle } from "./ui";
 
-const hints: Record<string, string> = {
-  Caja: "Recibe y atiende los pedidos",
-  Catálogo: "Productos, fotos y precios",
-  "Puntos QR": "Crea e imprime tus QR",
-  Diseño: "Colores y cómo se ve",
-  Ajustes: "Nombre, propina e impuesto",
+const shortcuts: Record<string, { hint: string; icon: ReactNode }> = {
+  Caja: { hint: "Recibe y atiende los pedidos", icon: <ReceiptIcon /> },
+  Catálogo: { hint: "Productos, fotos y precios", icon: <ListIcon /> },
+  "Puntos QR": { hint: "Crea e imprime tus QR", icon: <QrIcon /> },
+  Diseño: { hint: "Colores y cómo se ve", icon: <PaletteIcon /> },
+  Ajustes: { hint: "Nombre, propina e impuesto", icon: <SettingsIcon /> },
 };
+
+function plural(n: number, one: string, many: string) {
+  return `${n} ${n === 1 ? one : many}`;
+}
 
 export function HomeScreen({ slug }: { slug: string }) {
   const store = useResource(`store:${slug}`, () => getStore(slug));
@@ -25,7 +32,9 @@ export function HomeScreen({ slug }: { slug: string }) {
     const [cats, points] = await Promise.all([getCatalog(slug), listPoints(slug)]);
     return {
       products: cats.reduce((n, c) => n + c.products.length, 0),
-      points: points.filter((p) => p.isActive && p.kind !== "storefront").length,
+      // Cuenta también el QR general del local: es el que se ve en Puntos QR.
+      points: points.filter((p) => p.isActive).length,
+      storefrontUrl: points.find((p) => p.isActive && p.kind === "storefront")?.url ?? null,
     };
   });
   const [busy, setBusy] = useState(false);
@@ -49,85 +58,75 @@ export function HomeScreen({ slug }: { slug: string }) {
     }
   }
 
-  const todo: { text: string; href: string; action: string }[] = [];
-  if (counts.data) {
-    if (counts.data.products === 0) {
-      todo.push({ text: "Aún no tienes productos.", href: `/panel/${slug}/catalogo`, action: "Agregar productos" });
-    }
-    if (counts.data.points === 0) {
-      todo.push({
-        text: "Aún no tienes QR de mesas, barra o mostrador. Ya tienes uno para todo el local.",
-        href: `/panel/${slug}/qr`,
-        action: "Crear QR",
-      });
-    }
-  }
-  if (!s.isOpen) {
-    todo.push({
-      text: "Tu local está cerrado: tus clientes ven el catálogo, pero no pueden pedir.",
-      href: "#abrir",
-      action: "Abrir el local",
-    });
-  }
+  const stat: Record<string, string | undefined> = counts.data
+    ? {
+        Catálogo: plural(counts.data.products, "producto", "productos"),
+        "Puntos QR": plural(counts.data.points, "QR", "QR"),
+      }
+    : {};
 
   return (
-    <div className="flex flex-col gap-6">
-      <h1 className="text-3xl font-bold">{s.name}</h1>
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        className="pb-0"
+        eyebrow="Inicio"
+        title={s.name}
+        actions={
+          counts.data?.storefrontUrl ? (
+            <a
+              href={counts.data.storefrontUrl}
+              target="_blank"
+              rel="noreferrer"
+              className={buttonClasses({ variant: "secondary" })}
+            >
+              Ver mi catálogo
+              <ExternalIcon width={16} height={16} />
+            </a>
+          ) : undefined
+        }
+      />
 
-      <Card className="flex flex-col items-start gap-3">
-        <h2 id="abrir" className="text-xl font-bold">
-          ¿Estás recibiendo pedidos?
-        </h2>
-        <Toggle
-          big
-          checked={s.isOpen}
-          onChange={toggleOpen}
-          disabled={busy}
+      <SetupCard slug={slug} />
+
+      <Card as="section" padding="lg" aria-label="Estado del local">
+        <Switch
+          size="lg"
           label="Local abierto"
-          onText="Abierto: recibiendo pedidos"
-          offText="Cerrado: no recibe pedidos"
+          checked={s.isOpen}
+          onChange={(v) => void toggleOpen(v)}
+          disabled={busy}
+          stateLabels={["Abierto", "Cerrado"]}
+          description={
+            s.isOpen
+              ? "Tus clientes pueden pedir desde los QR. Cierra al terminar el día."
+              : "Tus clientes ven el catálogo, pero no pueden pedir. Abre cuando estés listo para atender."
+          }
         />
-        <p className="text-p-muted">
-          {s.isOpen
-            ? "Tus clientes pueden pedir desde los QR. Cierra al terminar el día."
-            : "Toca para abrir cuando estés listo para atender."}
-        </p>
-        {error && <Notice tone="error">{error}</Notice>}
+        {error && <Notice tone="error" title={error} className="mt-4" />}
       </Card>
 
-      {todo.length > 0 && (
-        <Card>
-          <h2 className="mb-3 text-xl font-bold">Lo que te falta</h2>
-          <ul className="flex flex-col gap-3">
-            {todo.map((t) => (
-              <li key={t.text} className="flex flex-wrap items-center justify-between gap-2">
-                <span>{t.text}</span>
-                {t.href.startsWith("#") ? null : (
-                  <Link
-                    href={t.href}
-                    className="inline-flex min-h-11 items-center rounded-lg border-2 border-p-action px-4 font-semibold"
-                  >
-                    {t.action}
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
       <nav aria-label="Accesos">
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
           {panelLinks(slug)
             .slice(1)
             .map((l) => (
               <li key={l.href}>
                 <Link
                   href={l.href}
-                  className="flex min-h-24 flex-col justify-center rounded-xl border-2 border-p-border bg-p-surface px-5 py-4"
+                  className="group flex h-full min-h-28 flex-col gap-3 rounded-ui-lg border border-ui-border bg-ui-surface p-4 shadow-ui transition-colors hover:border-ui-field sm:min-h-32 sm:gap-4 sm:p-5"
                 >
-                  <span className="text-xl font-bold">{l.label}</span>
-                  <span className="text-p-muted">{hints[l.label]}</span>
+                  <span
+                    aria-hidden
+                    className="grid size-10 place-items-center rounded-full bg-ui-subtle text-ui-text"
+                  >
+                    {shortcuts[l.label]?.icon}
+                  </span>
+                  <span>
+                    <span className="block font-ui-title text-lg font-bold">{l.label}</span>
+                    <span className="text-sm text-ui-muted sm:text-base">
+                      {stat[l.label] ?? shortcuts[l.label]?.hint}
+                    </span>
+                  </span>
                 </Link>
               </li>
             ))}

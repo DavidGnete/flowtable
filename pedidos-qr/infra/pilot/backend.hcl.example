@@ -1,0 +1,4 @@
+# Copia a backend.hcl (está en .gitignore). El bucket sale de infra/bootstrap
+# (salida state_bucket). Luego: terraform init -backend-config=backend.hcl
+bucket = "pedidos-qr-tfstate-111111111111"
+region = "us-east-1"

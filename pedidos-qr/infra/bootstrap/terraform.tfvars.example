@@ -1,0 +1,3 @@
+# Copia a terraform.tfvars (no se sube: está en .gitignore de infra/).
+region  = "us-east-1"
+project = "pedidos-qr"

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
+import { Button, Card, Input, Notice, PageHeader, Switch } from "@/components/ui";
 import { getStore, updateStore } from "@/lib/panel/api";
 import { errorText } from "@/lib/panel/errors";
 import { notifyStoreChanged } from "@/lib/panel/events";
@@ -9,7 +10,7 @@ import { bpsToPercentInput, percentToBps } from "@/lib/panel/numbers";
 import type { Store } from "@/lib/panel/types";
 import { useResource } from "@/lib/panel/use-resource";
 
-import { Button, Card, Field, inputClass, LoadError, Loading, Notice, PageTitle, Toggle } from "./ui";
+import { LoadError, Loading } from "./feedback";
 
 export function SettingsScreen({ slug }: { slug: string }) {
   const store = useResource(`store:${slug}`, () => getStore(slug));
@@ -17,13 +18,13 @@ export function SettingsScreen({ slug }: { slug: string }) {
   if (store.error && !store.data) return <LoadError message={store.error} onRetry={store.reload} />;
   if (!store.data) return <Loading />;
   return (
-    <div className="max-w-2xl">
-      <PageTitle>Ajustes</PageTitle>
-      {saved && (
-        <div className="mb-4">
-          <Notice tone="ok">Guardamos tus cambios.</Notice>
-        </div>
-      )}
+    <div className="mx-auto flex max-w-2xl flex-col gap-8">
+      <PageHeader
+        className="pb-0"
+        title="Ajustes"
+        description="Lo básico de tu local. Puedes cambiarlo cuando quieras."
+      />
+      {saved && <Notice tone="success" title="Guardamos tus cambios." />}
       {/* La key reinicia el formulario con lo que devolvió el servidor. */}
       <SettingsForm
         key={JSON.stringify(store.data)}
@@ -54,16 +55,14 @@ function SettingsForm({
   const [tips, setTips] = useState(store.acceptsTips);
   const [prep, setPrep] = useState(store.hasPreparation);
   const [tax, setTax] = useState(bpsToPercentInput(store.defaultTaxBps));
-  const [msg, setMsg] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     const bps = percentToBps(tax);
-    if (!name.trim()) return setMsg({ tone: "error", text: "Escribe el nombre del local." });
-    if (bps === null) {
-      return setMsg({ tone: "error", text: "Escribe el impuesto como un porcentaje entre 0 y 100. Ejemplo: 8." });
-    }
+    if (!name.trim()) return setMsg("Escribe el nombre del local.");
+    if (bps === null) return setMsg("Escribe el impuesto como un porcentaje entre 0 y 100. Ejemplo: 8.");
     setBusy(true);
     setMsg(null);
     try {
@@ -76,61 +75,57 @@ function SettingsForm({
       notifyStoreChanged();
       onSaved(saved);
     } catch (err) {
-      setMsg({ tone: "error", text: errorText(err) });
+      setMsg(errorText(err));
       setBusy(false);
     }
   }
 
   return (
-    <Card>
-        <form onSubmit={submit} onInput={onChange} onClick={onChange} className="flex flex-col gap-6">
-          <Field label="Nombre del local">
-            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-          </Field>
+    <form onSubmit={submit} onInput={onChange} onClick={onChange} className="flex flex-col gap-6">
+      <Card padding="lg" className="flex flex-col gap-8">
+        <Input
+          label="Nombre del local"
+          hint="Así lo ven tus clientes en el catálogo."
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={80}
+        />
 
-          <div className="flex flex-col gap-2">
-            <span className="font-semibold">Propina</span>
-            <Toggle
-              checked={tips}
-              onChange={setTips}
-              label="Pedir propina"
-              onText="Tus clientes pueden dejar propina"
-              offText="Sin propina"
-            />
-            <span className="text-sm text-p-muted">Es voluntaria: el cliente la elige al pedir.</span>
-          </div>
+        <Switch
+          label="Pedir propina"
+          description="Es voluntaria: el cliente la elige al pedir."
+          checked={tips}
+          onChange={setTips}
+          stateLabels={["Sí", "No"]}
+        />
 
-          <div className="flex flex-col gap-2">
-            <span className="font-semibold">Preparación</span>
-            <Toggle
-              checked={prep}
-              onChange={setPrep}
-              label="Los pedidos se preparan"
-              onText="Preparo los pedidos (cocina, barra)"
-              offText="Entrego de inmediato (sin preparación)"
-            />
-            <span className="text-sm text-p-muted">
-              Con preparación, la caja muestra Nuevos, Preparando y Listos. Sin ella, solo Por entregar.
-            </span>
-          </div>
+        <Switch
+          label="Los pedidos se preparan"
+          description={
+            prep
+              ? "La caja muestra Nuevos, Preparando y Listos (cocina, barra)."
+              : "Entregas de inmediato: la caja muestra Por cobrar, Por entregar y Entregados."
+          }
+          checked={prep}
+          onChange={setPrep}
+          stateLabels={["Sí", "No"]}
+        />
 
-          <Field
-            label="Impuesto incluido en tus precios (%)"
-            hint="Ejemplo: 8 para impuesto al consumo, 19 para IVA, 0 si no aplica. Pregúntale a tu contador."
-          >
-            <input
-              className={`${inputClass} max-w-40`}
-              inputMode="decimal"
-              value={tax}
-              onChange={(e) => setTax(e.target.value)}
-            />
-          </Field>
-
-          {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
-          <Button type="submit" variant="primary" disabled={busy} className="min-h-12 self-start text-lg">
-            {busy ? "Guardando…" : "Guardar cambios"}
-          </Button>
-        </form>
+        <Input
+          className="[&_.relative]:max-w-40"
+          label="Impuesto incluido en tus precios"
+          hint="Ejemplo: 8 para impuesto al consumo, 19 para IVA, 0 si no aplica. Pregúntale a tu contador."
+          suffix="%"
+          inputMode="decimal"
+          value={tax}
+          onChange={(e) => setTax(e.target.value)}
+        />
       </Card>
+
+      {msg && <Notice tone="error" title={msg} />}
+      <Button type="submit" size="lg" loading={busy} className="sm:self-start">
+        {busy ? "Guardando…" : "Guardar cambios"}
+      </Button>
+    </form>
   );
 }

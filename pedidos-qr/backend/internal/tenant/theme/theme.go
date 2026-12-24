@@ -14,6 +14,10 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+
+	"github.com/google/uuid"
+
+	"pedidos-qr/backend/internal/media"
 )
 
 // presets.json es copia de frontend/lib/theme/presets.json. Una prueba
@@ -35,6 +39,29 @@ type Theme struct {
 	Font       string `json:"font"`
 	Radius     string `json:"radius"`
 	Layout     string `json:"layout"`
+	// LogoKey y CoverKey son llaves de imagen (POST /panel/images) del logo
+	// y la portada del local. Vacías se envían como null.
+	LogoKey  ImageKey `json:"logoKey"`
+	CoverKey ImageKey `json:"coverKey"`
+}
+
+// ImageKey es una llave de imagen del tema. Vacía se serializa como null,
+// para que el frontend reciba `string | null`.
+type ImageKey string
+
+// MarshalJSON implementa json.Marshaler.
+func (k ImageKey) MarshalJSON() ([]byte, error) {
+	if k == "" {
+		return []byte("null"), nil
+	}
+	return json.Marshal(string(k))
+}
+
+// ValidImageKey dice si key tiene la forma de una imagen subida
+// (stores/<uuid>/<uuid>.jpg) o de la demo (demo/...). No revisa de qué local
+// es: eso lo hace PUT /panel/theme al guardar.
+func ValidImageKey(key string) bool {
+	return media.ValidStoreKey(key) || media.KeyAllowedFor(key, uuid.Nil)
 }
 
 // DefaultPreset se usa si el local no tiene preset o el guardado no existe.
@@ -80,6 +107,8 @@ type stored struct {
 	Font       string `json:"font"`
 	Radius     string `json:"radius"`
 	Layout     string `json:"layout"`
+	LogoKey    string `json:"logoKey"`
+	CoverKey   string `json:"coverKey"`
 }
 
 // Resolve combina el preset con los overrides guardados y valida cada campo.
@@ -104,6 +133,8 @@ func Resolve(raw []byte) Theme {
 	option(&t.Font, s.Font, fonts)
 	option(&t.Radius, s.Radius, radii)
 	option(&t.Layout, s.Layout, layouts)
+	// Los presets no traen imágenes: solo cuentan las guardadas, si son válidas.
+	t.LogoKey, t.CoverKey = imageKey(s.LogoKey), imageKey(s.CoverKey)
 
 	// onBrand siempre se calcula: no se acepta del cliente.
 	t.OnBrand = OnBrand(t.Brand)
@@ -151,6 +182,13 @@ func color(dst *string, v string) {
 	if hexColor.MatchString(v) {
 		*dst = v
 	}
+}
+
+func imageKey(v string) ImageKey {
+	if ValidImageKey(v) {
+		return ImageKey(v)
+	}
+	return ""
 }
 
 func option(dst *string, v string, allowed map[string]bool) {

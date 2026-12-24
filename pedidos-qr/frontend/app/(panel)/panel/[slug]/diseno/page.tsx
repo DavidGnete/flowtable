@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { DesignScreen } from "@/components/panel/DesignScreen";
 import { SlugPage } from "@/components/panel/SlugPage";
-import { Loading } from "@/components/panel/ui";
+import { Loading } from "@/components/panel/feedback";
 
 export const metadata: Metadata = { title: "Diseño" };
 

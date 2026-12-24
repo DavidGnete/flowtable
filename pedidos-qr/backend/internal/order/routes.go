@@ -16,15 +16,31 @@ const (
 	orderRateWindow = time.Minute
 )
 
+// Topes de pedidos sin pagar y sin vencer (hallazgo M4): con la foto de un QR
+// nadie puede llenar la caja de pedidos falsos. Al superarlos se responde 429
+// TOO_MANY_PENDING. Los pedidos vencen a los 20 minutos y liberan el cupo.
+const (
+	MaxPendingPerPoint = 5
+	MaxPendingPerStore = 50
+)
+
 // service agrupa lo que necesitan los handlers.
 type service struct {
 	pool    *pgxpool.Pool
 	log     *slog.Logger
 	limiter *rateLimiter
+	// Topes de pendientes (ajustables en pruebas).
+	maxPendingPerPoint int32
+	maxPendingPerStore int32
 }
 
 func newService(pool *pgxpool.Pool, log *slog.Logger) *service {
-	return &service{pool: pool, log: log, limiter: newRateLimiter(orderRateLimit, orderRateWindow)}
+	return &service{
+		pool: pool, log: log,
+		limiter:            newRateLimiter(orderRateLimit, orderRateWindow),
+		maxPendingPerPoint: MaxPendingPerPoint,
+		maxPendingPerStore: MaxPendingPerStore,
+	}
 }
 
 // PublicRoutes registra, dentro de /api/public (rutas relativas, sin r.Route
@@ -43,6 +59,7 @@ func PublicRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger) {
 //	GET  /orders
 //	POST /orders/{id}/confirm-cash
 //	POST /orders/{id}/transition
+//	POST /orders/discard-pending
 func PanelRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger) {
 	newService(pool, log).panelRoutes(r)
 }
@@ -56,4 +73,5 @@ func (s *service) panelRoutes(r chi.Router) {
 	r.Get("/orders", s.board)
 	r.Post("/orders/{id}/confirm-cash", s.confirmCash)
 	r.Post("/orders/{id}/transition", s.transition)
+	r.Post("/orders/discard-pending", s.discardPending)
 }

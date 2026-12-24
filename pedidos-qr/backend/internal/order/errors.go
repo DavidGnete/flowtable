@@ -35,6 +35,12 @@ func errQRNotFound() *apiError {
 	return newAPIError(http.StatusNotFound, "QR_NOT_FOUND", "Este código QR no existe o ya no está activo.")
 }
 
+// errTooManyPending: el punto o el local ya tiene demasiados pedidos sin pagar.
+func errTooManyPending() *apiError {
+	return newAPIError(http.StatusTooManyRequests, "TOO_MANY_PENDING",
+		"Hay demasiados pedidos sin pagar en esta mesa. Pide ayuda en la caja.")
+}
+
 func errOrderNotFound() *apiError {
 	return newAPIError(http.StatusNotFound, "ORDER_NOT_FOUND", "No encontramos ese pedido.")
 }

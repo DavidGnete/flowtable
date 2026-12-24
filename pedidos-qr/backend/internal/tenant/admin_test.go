@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"pedidos-qr/backend/internal/auth"
+	"pedidos-qr/backend/internal/catalog"
 	"pedidos-qr/backend/internal/platform/db/dbtest"
 	"pedidos-qr/backend/internal/tenant"
 	"pedidos-qr/backend/internal/tenant/theme"
@@ -261,6 +262,75 @@ func TestTheme(t *testing.T) {
 			{"preset": "horno", "radius": "x"},
 		} {
 			wantError(t, e.do(a, http.MethodPut, "/theme", body), http.StatusUnprocessableEntity, "VALIDATION_ERROR")
+		}
+	})
+}
+
+func TestThemeImages(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.createStore("restaurant")
+	b, _ := e.createStore("restaurant")
+	logo := "stores/" + a.String() + "/" + uuid.NewString() + ".jpg"
+	cover := "stores/" + a.String() + "/" + uuid.NewString() + ".jpg"
+
+	got := decodeAs[theme.Theme](t, e.do(a, http.MethodPut, "/theme",
+		map[string]any{"preset": "horno", "logoKey": logo, "coverKey": cover}), http.StatusOK)
+	if string(got.LogoKey) != logo || string(got.CoverKey) != cover {
+		t.Fatalf("put = %+v", got)
+	}
+
+	t.Run("the public catalog returns them", func(t *testing.T) {
+		type points struct{ Points []tenant.AdminPoint }
+		p := decodeAs[points](t, e.do(a, http.MethodPost, "/service-points",
+			map[string]any{"label": "Mesa 1", "kind": "table", "fulfillment": "serve"}), http.StatusCreated)
+		pub, err := catalog.Public(t.Context(), e.app, p.Points[0].QRToken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(pub.Theme.LogoKey) != logo || string(pub.Theme.CoverKey) != cover {
+			t.Errorf("public theme = %+v", pub.Theme)
+		}
+	})
+
+	t.Run("omitted keys are kept", func(t *testing.T) {
+		now := decodeAs[theme.Theme](t, e.do(a, http.MethodPut, "/theme",
+			map[string]any{"preset": "barra", "layout": "lista"}), http.StatusOK)
+		if string(now.LogoKey) != logo || string(now.CoverKey) != cover || now.Preset != "barra" {
+			t.Errorf("tras guardar sin imágenes = %+v", now)
+		}
+	})
+
+	t.Run("another store's key and bad keys are rejected", func(t *testing.T) {
+		other := "stores/" + b.String() + "/" + uuid.NewString() + ".jpg"
+		for _, body := range []map[string]any{
+			{"preset": "horno", "logoKey": other},
+			{"preset": "horno", "coverKey": other},
+			{"preset": "horno", "coverKey": "../../etc/passwd"},
+			{"preset": "horno", "logoKey": "https://otro.example/logo.jpg"},
+			{"preset": "horno", "logoKey": 42},
+		} {
+			wantError(t, e.do(a, http.MethodPut, "/theme", body), http.StatusUnprocessableEntity, "INVALID_IMAGE_KEY")
+		}
+		now := decodeAs[theme.Theme](t, e.do(a, http.MethodGet, "/theme", nil), http.StatusOK)
+		if string(now.LogoKey) != logo || string(now.CoverKey) != cover {
+			t.Errorf("el tema cambió tras un 422: %+v", now)
+		}
+	})
+
+	t.Run("demo keys are allowed and null removes", func(t *testing.T) {
+		now := decodeAs[theme.Theme](t, e.do(a, http.MethodPut, "/theme",
+			map[string]any{"preset": "horno", "logoKey": nil, "coverKey": "demo/portada.jpg"}), http.StatusOK)
+		if now.LogoKey != "" || now.CoverKey != "demo/portada.jpg" {
+			t.Errorf("put = %+v", now)
+		}
+		rec := e.do(a, http.MethodGet, "/theme", nil)
+		if !strings.Contains(rec.Body.String(), `"logoKey":null`) {
+			t.Errorf("logoKey debe ser null: %s", rec.Body.String())
+		}
+		now = decodeAs[theme.Theme](t, e.do(a, http.MethodPut, "/theme",
+			map[string]any{"preset": "horno", "coverKey": ""}), http.StatusOK)
+		if now.LogoKey != "" || now.CoverKey != "" {
+			t.Errorf("put = %+v", now)
 		}
 	})
 }

@@ -1,0 +1,95 @@
+#!/bin/bash
+# Preparación de la EC2 (Amazon Linux 2023). Corre una vez, al crear la instancia.
+# No contiene secretos: los scripts de despliegue los leen de Secrets Manager.
+set -euxo pipefail
+
+# ---- Docker y Docker Compose ----
+dnf -y update
+dnf -y install docker jq
+systemctl enable --now docker
+
+# AL2023 no trae el plugin de Compose: versión fija, verificada con su sha256.
+COMPOSE_VERSION="v2.40.3"
+ARCH="$(uname -m)"
+mkdir -p /usr/local/lib/docker/cli-plugins
+cd /tmp
+curl -fsSLo docker-compose "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-$ARCH"
+curl -fsSLo docker-compose.sha256 "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-$ARCH.sha256"
+echo "$(cut -d' ' -f1 docker-compose.sha256)  docker-compose" | sha256sum -c -
+install -m 0755 docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
+docker compose version
+
+# ---- Disco de datos (/data) ----
+# En instancias Nitro el disco aparece como NVMe; se identifica por su ID de volumen.
+DEV="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$(echo '${data_volume_id}' | tr -d '-')"
+for i in $(seq 1 60); do [ -e "$DEV" ] && break; sleep 5; done
+[ -e "$DEV" ]
+# Solo se formatea si está vacío (la primera vez). Nunca borra datos existentes.
+if ! blkid "$DEV"; then
+  mkfs.xfs -L pedidos-data "$DEV"
+fi
+mkdir -p /data
+grep -q 'LABEL=pedidos-data' /etc/fstab || echo 'LABEL=pedidos-data /data xfs defaults,nofail 0 2' >> /etc/fstab
+mount -a
+# La API corre como nonroot (UID 65532) en la imagen distroless.
+mkdir -p /data/media /data/caddy/data /data/caddy/config
+chown -R 65532:65532 /data/media
+
+# ---- Certificados de RDS (para sslmode=verify-full) ----
+mkdir -p /etc/pedidos /opt/pedidos/releases
+curl -fsSLo /etc/pedidos/rds-ca.pem https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+chmod 0644 /etc/pedidos/rds-ca.pem
+echo '${config_param}' > /etc/pedidos/config-param
+echo '${region}' > /etc/pedidos/region
+
+# ---- Copia de /data/media a S3 cada 15 minutos ----
+cat > /etc/systemd/system/pedidos-media-sync.service <<'UNIT'
+[Unit]
+Description=Copia las fotos subidas a S3
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/aws s3 sync /data/media s3://${media_bucket}/media/ --region ${region} --only-show-errors
+UNIT
+
+cat > /etc/systemd/system/pedidos-media-sync.timer <<'UNIT'
+[Unit]
+Description=Copia las fotos subidas a S3 cada 15 minutos
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+# Limpieza semanal de imágenes viejas de Docker (las que están en uso quedan).
+# AL2023 no trae cron: se usa un temporizador de systemd.
+cat > /etc/systemd/system/docker-prune.service <<'UNIT'
+[Unit]
+Description=Borra imagenes de Docker sin uso de mas de 14 dias
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker image prune -af --filter until=336h
+UNIT
+
+cat > /etc/systemd/system/docker-prune.timer <<'UNIT'
+[Unit]
+Description=Limpieza semanal de imagenes de Docker
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now pedidos-media-sync.timer docker-prune.timer
+
+# El agente de SSM ya viene instalado y activo en AL2023.
+echo "listo: la instancia espera el primer despliegue (docs/OPERACION.md)"

@@ -1,0 +1,107 @@
+# Producción (piloto en EC2). Lo usa deploy/scripts/remote-deploy.sh; no es
+# para tu equipo (allí: compose.yaml con make dev).
+#
+# Variables que pone remote-deploy.sh: API_IMAGE, WEB_IMAGE, IMAGE_TAG, DOMAIN,
+# ACME_EMAIL, AWS_REGION, LOG_GROUP. Los secretos (URLs de la base) llegan en
+# /opt/pedidos/runtime.env (permisos 600), que este archivo nunca contiene.
+#
+# Hallazgo A2: aquí NO existe el modo del panel sin login; deploy.yml falla si
+# alguien lo agrega. APP_ENV=production es explícito.
+
+name: pedidos
+
+x-logging: &logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION:?}
+    awslogs-group: ${LOG_GROUP:?}
+    awslogs-stream: "{{.Name}}"
+    mode: non-blocking
+    max-buffer-size: 4m
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    <<: *hardening
+    # Escuchar en 80/443 sin ser root dentro del contenedor necesita esta capacidad.
+    cap_add: [NET_BIND_SERVICE]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /data/caddy/data:/data
+      - /data/caddy/config:/config
+    tmpfs: [/tmp]
+    networks:
+      app: { ipv4_address: 172.30.10.10 }
+    depends_on: [api, web]
+    logging: *logging
+
+  api:
+    image: ${API_IMAGE:?}:${IMAGE_TAG:?}
+    <<: *hardening
+    env_file: [/opt/pedidos/runtime.env] # DATABASE_URL (rol app_api)
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: info
+      HTTP_ADDR: ":8080"
+      DB_MAX_CONNS: "10"
+      MEDIA_DIR: /data/media
+      PUBLIC_BASE_URL: https://${DOMAIN:?}
+      # Solo las IP exactas de Caddy y de Next (hallazgo A1), nunca una red amplia.
+      TRUSTED_PROXIES: 172.30.10.10/32,172.30.10.11/32
+    volumes:
+      - /data/media:/data/media
+      - /etc/pedidos/rds-ca.pem:/etc/pedidos/rds-ca.pem:ro
+    networks:
+      app: { ipv4_address: 172.30.10.12 }
+    logging: *logging
+
+  web:
+    image: ${WEB_IMAGE:?}:${IMAGE_TAG:?}
+    <<: *hardening
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://api:8080
+      NEXT_TELEMETRY_DISABLED: "1"
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+    networks:
+      app: { ipv4_address: 172.30.10.11 }
+    depends_on: [api]
+    logging: *logging
+
+  # Migraciones con el rol migrator. No arranca con `up`: remote-deploy.sh lo
+  # corre con `docker compose run --rm migrate` antes de cambiar la versión.
+  migrate:
+    image: ${API_IMAGE:?}:${IMAGE_TAG:?}
+    <<: *hardening
+    restart: "no"
+    profiles: [tools]
+    entrypoint: ["/app/migrate"]
+    command: ["up"]
+    env_file: [/opt/pedidos/migrate.env] # MIGRATIONS_DATABASE_URL (rol migrator)
+    volumes:
+      - /etc/pedidos/rds-ca.pem:/etc/pedidos/rds-ca.pem:ro
+    networks: [app]
+    logging: *logging
+
+networks:
+  app:
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+          # IP dinámicas (migrate) fuera de las fijas: no le quitan la suya a Caddy.
+          ip_range: 172.30.10.128/25

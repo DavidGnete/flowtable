@@ -32,20 +32,26 @@ export function Switch({
   const id = useId();
   const lg = size === "lg";
   return (
-    <div className={cx("flex items-center justify-between gap-4", className)}>
-      <div className="min-w-0">
-        <label htmlFor={id} className={cx("font-semibold text-ui-text", lg && "text-lg")}>
-          {label}
-        </label>
-        {description && (
-          <p id={`${id}-desc`} className="text-sm text-ui-muted">
-            {description}
-          </p>
-        )}
-      </div>
-      <div className="flex shrink-0 items-center gap-3">
+    // Cuadrícula: el interruptor queda junto a la etiqueta y la descripción usa todo el ancho
+    // en celular (si no, el texto queda apretado en una columna angosta).
+    <div className={cx("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1", className)}>
+      <label
+        htmlFor={id}
+        className={cx("col-start-1 row-start-1 font-semibold text-ui-text", lg && "text-lg")}
+      >
+        {label}
+      </label>
+      {description && (
+        <p id={`${id}-desc`} className="col-span-2 row-start-2 text-sm text-ui-muted sm:col-span-1">
+          {description}
+        </p>
+      )}
+      <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-3 sm:row-span-2">
         {stateLabels && (
-          <span aria-hidden className={cx("font-semibold tabular-nums", checked ? "text-ui-text" : "text-ui-muted")}>
+          <span
+            aria-hidden
+            className={cx("font-semibold tabular-nums", checked ? "text-ui-text" : "text-ui-muted")}
+          >
             {checked ? stateLabels[0] : stateLabels[1]}
           </span>
         )}
@@ -72,9 +78,7 @@ export function Switch({
             className={cx(
               "absolute rounded-full shadow-ui transition-transform duration-150",
               lg ? "left-1 size-7" : "left-0.5 size-5",
-              checked
-                ? cx("bg-ui-on-accent", lg ? "translate-x-8" : "translate-x-5")
-                : "bg-ui-muted",
+              checked ? cx("bg-ui-on-accent", lg ? "translate-x-8" : "translate-x-5") : "bg-ui-muted",
             )}
           />
         </button>

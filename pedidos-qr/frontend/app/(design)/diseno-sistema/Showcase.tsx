@@ -12,6 +12,8 @@ import {
   Input,
   Notice,
   PageHeader,
+  QuantityStepper,
+  RowSwitch,
   Select,
   StatusBadge,
   Switch,
@@ -39,6 +41,8 @@ function PanelSample() {
   const [dialog, setDialog] = useState(false);
   const [prep, setPrep] = useState<"si" | "no">("si");
   const [price, setPrice] = useState("28000");
+  const [pointActive, setPointActive] = useState(true);
+  const [qty, setQty] = useState(2);
 
   return (
     <div className="ui-panel bg-ui-bg text-ui-text">
@@ -187,6 +191,21 @@ function PanelSample() {
             />
             <div className="border-t border-ui-border" />
             <Switch label="Disponible" checked={available} onChange={setAvailable} stateLabels={["Sí", "No"]} />
+            <div className="border-t border-ui-border" />
+            <div className="flex items-center justify-between gap-4">
+              <span className="font-semibold">Mesa 7</span>
+              <RowSwitch
+                label="Mesa 7 activa"
+                checked={pointActive}
+                onChange={setPointActive}
+                stateLabels={["Activo", "Pausado"]}
+              />
+            </div>
+            <div className="border-t border-ui-border" />
+            <div className="flex items-center justify-between gap-4">
+              <span className="font-semibold">Pizza margarita</span>
+              <QuantityStepper value={qty} onChange={setQty} itemName="Pizza margarita" announce />
+            </div>
           </Card>
         </Section>
 

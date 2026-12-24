@@ -38,14 +38,18 @@ func Load() (Config, error) {
 	var errs []error
 
 	cfg := Config{
-		Env:           getenv("APP_ENV", "development"),
+		Env:           os.Getenv("APP_ENV"), // obligatoria: cerrado por defecto
 		HTTPAddr:      getenv("HTTP_ADDR", ":8080"),
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
 		MediaDir:      getenv("MEDIA_DIR", "media"),
 		PublicBaseURL: strings.TrimRight(getenv("PUBLIC_BASE_URL", "http://localhost:3000"), "/"),
 	}
 
-	if cfg.Env != "development" && cfg.Env != "production" {
+	switch cfg.Env {
+	case "development", "production":
+	case "":
+		errs = append(errs, errors.New("falta APP_ENV (development o production)"))
+	default:
 		errs = append(errs, fmt.Errorf("APP_ENV debe ser development o production, no %q", cfg.Env))
 	}
 	if cfg.DatabaseURL == "" {
@@ -74,6 +78,15 @@ func Load() (Config, error) {
 
 	if u, err := url.Parse(cfg.PublicBaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		errs = append(errs, fmt.Errorf("PUBLIC_BASE_URL debe ser una URL http(s) completa, no %q", cfg.PublicBaseURL))
+	} else {
+		// Producción: los QR y la cookie de sesión exigen https.
+		if cfg.Env == "production" && u.Scheme != "https" {
+			errs = append(errs, errors.New("PUBLIC_BASE_URL debe usar https en producción"))
+		}
+		// Segunda barrera del panel sin login: solo en este equipo o la red local.
+		if cfg.PanelDevMode && !isLocalHost(u.Hostname()) {
+			errs = append(errs, fmt.Errorf("PANEL_DEV_MODE solo se permite con PUBLIC_BASE_URL local (localhost o IP privada), no %q", u.Hostname()))
+		}
 	}
 
 	for _, s := range strings.Split(os.Getenv("TRUSTED_PROXIES"), ",") {
@@ -110,4 +123,16 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// isLocalHost dice si un host es este equipo o una IP de red privada.
+func isLocalHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate()
 }

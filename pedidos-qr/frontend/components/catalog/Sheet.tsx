@@ -27,7 +27,9 @@ export function Sheet({ open, onClose, labelledBy, children }: Props) {
     <dialog
       ref={ref}
       aria-labelledby={labelledBy}
-      className="sheet bg-t-surface text-t-text"
+      // Mismo estilo que el Dialog de components/ui: superficie, texto y
+      // esquinas salen del tema del local (contenedor ui-cliente).
+      className="ui-dialog overflow-hidden"
       // close se dispara también cuando el padre la cierra; solo avisamos si
       // la cerró la persona (Escape), para no cerrar dos veces.
       onClose={() => {

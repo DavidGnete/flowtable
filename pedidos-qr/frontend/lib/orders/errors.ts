@@ -26,6 +26,7 @@ const messages: Record<string, string> = {
     "Algunas opciones de tu pedido ya no están disponibles. Revisa tu pedido e intenta de nuevo.",
   TIPS_DISABLED: "Este local no recibe propina. Elige “Sin propina” e intenta de nuevo.",
   RATE_LIMITED: "Se hicieron muchos pedidos seguidos. Espera un minuto e intenta de nuevo.",
+  TOO_MANY_PENDING: "Hay demasiados pedidos sin pagar en esta mesa. Pide ayuda en la caja.",
 };
 
 const NETWORK =

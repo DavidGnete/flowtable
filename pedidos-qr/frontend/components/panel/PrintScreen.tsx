@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 
+import { Button, buttonClasses, EmptyState, PageHeader } from "@/components/ui";
 import { getStore, listPoints } from "@/lib/panel/api";
 import { useResource } from "@/lib/panel/use-resource";
 
-import { Button, LoadError, Loading } from "./ui";
+import { LoadError, Loading } from "./feedback";
+import { PrinterIcon, QrIcon } from "./icons";
 import { qrKey, useQRImages } from "./use-qr-images";
 
 // Página de impresión: un QR por tarjeta con su etiqueta. "Imprimir" abre el
@@ -29,41 +31,55 @@ export function PrintScreen({ slug, only }: { slug: string; only: string | null 
   if (data.error && !data.data) return <LoadError message={data.error} onRetry={data.reload} />;
   if (!data.data) return <Loading />;
 
+  const back = { href: `/panel/${slug}/qr`, label: "Puntos QR" };
+
   return (
     <div>
       <style>{printCSS}</style>
-      <div className="mb-6 flex flex-wrap items-center gap-3 print:hidden">
-        <Link href={`/panel/${slug}/qr`} className="inline-flex min-h-11 items-center underline">
-          ← Volver a Puntos QR
-        </Link>
-        <Button variant="primary" disabled={!ready} onClick={() => window.print()} className="min-h-12 px-6 text-lg">
-          {ready ? "Imprimir" : "Preparando los QR…"}
-        </Button>
-        <p className="w-full text-p-muted">
-          Consejo: en el diálogo de impresión puedes elegir &quot;Guardar como PDF&quot;.
-        </p>
-      </div>
+      <PageHeader
+        className="print:hidden"
+        back={back}
+        title={only ? "Imprimir este QR" : "Imprimir tus QR"}
+        description="Consejo: en el diálogo de impresión puedes elegir “Guardar como PDF”."
+        actions={
+          points.length > 0 ? (
+            <Button size="lg" disabled={!ready} loading={!ready} onClick={() => window.print()}>
+              {ready && <PrinterIcon />}
+              {ready ? "Imprimir" : "Preparando los QR…"}
+            </Button>
+          ) : undefined
+        }
+      />
 
       {points.length === 0 ? (
-        <p className="text-p-muted">No hay QR activos para imprimir.</p>
+        <EmptyState
+          icon={<QrIcon />}
+          title="No hay QR activos para imprimir"
+          description="Activa o crea tus QR en Puntos QR y vuelve aquí."
+          action={
+            <Link href={back.href} className={buttonClasses()}>
+              Ir a Puntos QR
+            </Link>
+          }
+        />
       ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 print:grid-cols-2 print:gap-6">
+        <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 print:grid-cols-2 print:gap-6">
           {points.map((p) => {
             const img = images[qrKey(p)];
             return (
               <li
                 key={p.id}
-                className="flex break-inside-avoid flex-col items-center gap-2 rounded-xl border-2 border-dashed border-p-border bg-p-surface p-6 text-center text-black print:border-black"
+                className="flex break-inside-avoid flex-col items-center gap-3 rounded-ui-lg border border-dashed border-ui-field bg-white p-8 text-center text-black print:border-black"
               >
                 <p className="text-lg font-semibold">{data.data?.store.name}</p>
                 {img ? (
                   // eslint-disable-next-line @next/next/no-img-element -- blob: local, no se optimiza
                   <img src={img} alt={`Código QR de ${p.label}`} width={240} height={240} className="size-60" />
                 ) : (
-                  <div className="size-60 bg-p-background" />
+                  <div className="size-60 bg-ui-subtle" />
                 )}
-                <p className="text-4xl font-black">{p.label}</p>
-                <p>Escanea con la cámara de tu celular para ver el catálogo y pedir.</p>
+                <p className="text-4xl font-bold tracking-tight">{p.label}</p>
+                <p className="max-w-64 text-balance">Escanea con la cámara de tu celular para ver el catálogo y pedir.</p>
               </li>
             );
           })}

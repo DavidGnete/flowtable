@@ -13,8 +13,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countPendingOrders = `-- name: CountPendingOrders :one
+SELECT count(*) FILTER (WHERE service_point_id = $1)::int AS at_point,
+       count(*)::int AS in_store
+FROM orders
+WHERE status = 'awaiting_payment' AND expires_at > now()
+`
+
+type CountPendingOrdersRow struct {
+	AtPoint int32
+	InStore int32
+}
+
+// Pedidos sin pagar y sin vencer, en el punto y en todo el local (tope contra
+// pedidos falsos). Corre después de NextOrderNumber, que bloquea el contador
+// del local y del día: dos creaciones a la vez en el mismo local cuentan en orden.
+func (q *Queries) CountPendingOrders(ctx context.Context, servicePointID uuid.UUID) (CountPendingOrdersRow, error) {
+	row := q.db.QueryRow(ctx, countPendingOrders, servicePointID)
+	var i CountPendingOrdersRow
+	err := row.Scan(&i.AtPoint, &i.InStore)
+	return i, err
+}
+
 const getBoardOrder = `-- name: GetBoardOrder :one
-SELECT o.id, o.number, o.status, o.point_label, sp.kind AS point_kind, o.fulfillment,
+SELECT o.id, o.number, o.status, o.service_point_id, o.point_label, sp.kind AS point_kind, o.fulfillment,
        o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
        o.late_payment,
        EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
@@ -25,21 +47,22 @@ WHERE o.id = $1
 `
 
 type GetBoardOrderRow struct {
-	ID            uuid.UUID
-	Number        int32
-	Status        OrderStatus
-	PointLabel    string
-	PointKind     PointKind
-	Fulfillment   Fulfillment
-	CustomerName  string
-	PaymentMethod PaymentMethod
-	Paid          bool
-	LatePayment   bool
-	VerifyAge     bool
-	Notes         string
-	TotalCents    int64
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
+	ID             uuid.UUID
+	Number         int32
+	Status         OrderStatus
+	ServicePointID uuid.UUID
+	PointLabel     string
+	PointKind      PointKind
+	Fulfillment    Fulfillment
+	CustomerName   string
+	PaymentMethod  PaymentMethod
+	Paid           bool
+	LatePayment    bool
+	VerifyAge      bool
+	Notes          string
+	TotalCents     int64
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
 }
 
 func (q *Queries) GetBoardOrder(ctx context.Context, id uuid.UUID) (GetBoardOrderRow, error) {
@@ -49,6 +72,7 @@ func (q *Queries) GetBoardOrder(ctx context.Context, id uuid.UUID) (GetBoardOrde
 		&i.ID,
 		&i.Number,
 		&i.Status,
+		&i.ServicePointID,
 		&i.PointLabel,
 		&i.PointKind,
 		&i.Fulfillment,
@@ -118,6 +142,35 @@ func (q *Queries) GetOrderStoreSettings(ctx context.Context, id uuid.UUID) (GetO
 	return i, err
 }
 
+const getOrderStreamState = `-- name: GetOrderStreamState :one
+SELECT status,
+       (created_at > now() - make_interval(days => $1::int))::bool AS recent,
+       (expires_at > now() - make_interval(mins => $2::int))::bool AS recently_expired
+FROM orders
+WHERE id = $3
+`
+
+type GetOrderStreamStateParams struct {
+	MaxAgeDays         int32
+	LatePaymentMinutes int32
+	ID                 uuid.UUID
+}
+
+type GetOrderStreamStateRow struct {
+	Status          OrderStatus
+	Recent          bool
+	RecentlyExpired bool
+}
+
+// Para el stream público: estado, si el pedido es reciente y si venció hace
+// poco (aún puede llegar un pago tardío).
+func (q *Queries) GetOrderStreamState(ctx context.Context, arg GetOrderStreamStateParams) (GetOrderStreamStateRow, error) {
+	row := q.db.QueryRow(ctx, getOrderStreamState, arg.MaxAgeDays, arg.LatePaymentMinutes, arg.ID)
+	var i GetOrderStreamStateRow
+	err := row.Scan(&i.Status, &i.Recent, &i.RecentlyExpired)
+	return i, err
+}
+
 const getServicePointForOrder = `-- name: GetServicePointForOrder :one
 SELECT id, label, kind, fulfillment
 FROM service_points
@@ -151,7 +204,14 @@ SELECT o.number, o.status, o.payment_method, o.late_payment, o.point_label,
 FROM orders o
 JOIN service_points sp ON sp.id = o.service_point_id
 WHERE o.id = $1
+  -- Seguimiento con vencimiento (B3): pedidos viejos responden 404.
+  AND o.created_at > now() - make_interval(days => $2::int)
 `
+
+type GetTrackingOrderParams struct {
+	ID         uuid.UUID
+	MaxAgeDays int32
+}
 
 type GetTrackingOrderRow struct {
 	Number        int32
@@ -172,8 +232,8 @@ type GetTrackingOrderRow struct {
 	ExpiresAt     time.Time
 }
 
-func (q *Queries) GetTrackingOrder(ctx context.Context, id uuid.UUID) (GetTrackingOrderRow, error) {
-	row := q.db.QueryRow(ctx, getTrackingOrder, id)
+func (q *Queries) GetTrackingOrder(ctx context.Context, arg GetTrackingOrderParams) (GetTrackingOrderRow, error) {
+	row := q.db.QueryRow(ctx, getTrackingOrder, arg.ID, arg.MaxAgeDays)
 	var i GetTrackingOrderRow
 	err := row.Scan(
 		&i.Number,
@@ -358,7 +418,7 @@ func (q *Queries) InsertOrderItem(ctx context.Context, arg InsertOrderItemParams
 }
 
 const listBoardOrders = `-- name: ListBoardOrders :many
-SELECT o.id, o.number, o.status, o.point_label, sp.kind AS point_kind, o.fulfillment,
+SELECT o.id, o.number, o.status, o.service_point_id, o.point_label, sp.kind AS point_kind, o.fulfillment,
        o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
        o.late_payment,
        EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
@@ -375,21 +435,22 @@ ORDER BY o.created_at, o.number
 `
 
 type ListBoardOrdersRow struct {
-	ID            uuid.UUID
-	Number        int32
-	Status        OrderStatus
-	PointLabel    string
-	PointKind     PointKind
-	Fulfillment   Fulfillment
-	CustomerName  string
-	PaymentMethod PaymentMethod
-	Paid          bool
-	LatePayment   bool
-	VerifyAge     bool
-	Notes         string
-	TotalCents    int64
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
+	ID             uuid.UUID
+	Number         int32
+	Status         OrderStatus
+	ServicePointID uuid.UUID
+	PointLabel     string
+	PointKind      PointKind
+	Fulfillment    Fulfillment
+	CustomerName   string
+	PaymentMethod  PaymentMethod
+	Paid           bool
+	LatePayment    bool
+	VerifyAge      bool
+	Notes          string
+	TotalCents     int64
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
 }
 
 // Tablero de caja: por cobrar en caja sin vencer, activos y entregados de las
@@ -407,6 +468,7 @@ func (q *Queries) ListBoardOrders(ctx context.Context) ([]ListBoardOrdersRow, er
 			&i.ID,
 			&i.Number,
 			&i.Status,
+			&i.ServicePointID,
 			&i.PointLabel,
 			&i.PointKind,
 			&i.Fulfillment,
@@ -603,6 +665,31 @@ func (q *Queries) ListProductsForOrder(ctx context.Context, ids []uuid.UUID) ([]
 	return items, nil
 }
 
+const listStoreIDs = `-- name: ListStoreIDs :many
+SELECT id FROM stores ORDER BY id
+`
+
+// Tarea de retención: stores no tiene RLS; solo se leen los IDs.
+func (q *Queries) ListStoreIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listStoreIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockExpiredOrderIDs = `-- name: LockExpiredOrderIDs :many
 SELECT id
 FROM orders
@@ -691,6 +778,33 @@ SELECT pg_notify('orders', json_build_object(
 func (q *Queries) NotifyOrder(ctx context.Context, orderID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, notifyOrder, orderID)
 	return err
+}
+
+const scrubOldCustomerNames = `-- name: ScrubOldCustomerNames :execrows
+UPDATE orders SET customer_name = ''
+WHERE id IN (
+  SELECT o.id FROM orders o
+  WHERE o.customer_name <> ''
+    AND o.created_at < now() - make_interval(days => $1::int)
+  ORDER BY o.created_at
+  LIMIT $2::int
+  FOR UPDATE SKIP LOCKED
+)
+`
+
+type ScrubOldCustomerNamesParams struct {
+	MaxAgeDays int32
+	BatchSize  int32
+}
+
+// Retención de datos personales (Ley 1581): borra el nombre del cliente de
+// los pedidos viejos, por lotes.
+func (q *Queries) ScrubOldCustomerNames(ctx context.Context, arg ScrubOldCustomerNamesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, scrubOldCustomerNames, arg.MaxAgeDays, arg.BatchSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const storesWithExpiredOrders = `-- name: StoresWithExpiredOrders :many

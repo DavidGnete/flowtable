@@ -2,7 +2,7 @@
 // de Next.js las lleva a la API en Go).
 
 import { parseApiError, type CreateOrderResult } from "./errors";
-import type { CreateOrderRequest, CreateOrderResponse, Tracking } from "./types";
+import type { CreateOrderRequest, CreateOrderResponse, OrderStatus, Tracking } from "./types";
 
 export async function createOrder(
   body: CreateOrderRequest,
@@ -31,13 +31,20 @@ export async function createOrder(
   return { kind: "error", status: res.status, error: parseApiError(data, res.status) };
 }
 
-export type TrackingFetch =
-  | { kind: "ok"; tracking: Tracking }
-  | { kind: "not_found" }
-  | { kind: "failed" };
+export type TrackingFetch = { kind: "ok"; tracking: Tracking } | { kind: "not_found" } | { kind: "failed" };
 
 export function trackingURL(trackingToken: string): string {
   return `/api/public/orders/${encodeURIComponent(trackingToken)}`;
+}
+
+/**
+ * Ruta del stream del seguimiento, o null si el pedido ya terminó (entregado,
+ * cancelado o vencido): el servidor responde 404 a esos streams y, si se
+ * conectara, la pantalla diría "Sin conexión" para siempre (contracts.md, sección 5).
+ */
+export function trackingStreamURL(trackingToken: string, status: OrderStatus): string | null {
+  if (status === "delivered" || status === "cancelled" || status === "expired") return null;
+  return `${trackingURL(trackingToken)}/stream`;
 }
 
 export async function fetchTracking(trackingToken: string): Promise<TrackingFetch> {

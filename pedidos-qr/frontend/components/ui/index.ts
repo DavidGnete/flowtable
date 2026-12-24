@@ -9,6 +9,8 @@ export { EmptyState } from "./EmptyState";
 export { ChoiceGroup, Input, Select, Textarea, type Choice } from "./Field";
 export { Notice } from "./Notice";
 export { PageHeader } from "./PageHeader";
+export { QuantityStepper } from "./QuantityStepper";
+export { RowSwitch } from "./RowSwitch";
 export { Switch } from "./Switch";
 export {
   badgeClasses,

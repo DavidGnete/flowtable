@@ -10,6 +10,7 @@ import {
   pesosToCents,
   roundPeso,
 } from "./checkout";
+import { trackingStreamURL } from "./api";
 import { describeProblem, parseApiError } from "./errors";
 import {
   addSavedOrder,
@@ -100,9 +101,9 @@ describe("checkout", () => {
     expect(
       buildOrderRequest({ ...base, tip: { kind: "amount", pesos: "3000" }, tipCents: 300_000 }).tip,
     ).toEqual({ kind: "amount", amountCents: 300_000 });
-    expect(
-      buildOrderRequest({ ...base, tip: { kind: "amount", pesos: "0" }, tipCents: 0 }).tip,
-    ).toEqual({ kind: "none" });
+    expect(buildOrderRequest({ ...base, tip: { kind: "amount", pesos: "0" }, tipCents: 0 }).tip).toEqual({
+      kind: "none",
+    });
   });
 
   it("genera llaves UUID v4, también sin randomUUID (http en la red local)", () => {
@@ -167,9 +168,7 @@ describe("textos de estado", () => {
     expect(statusText(t("received"))).toBe("Recibimos tu pedido");
     expect(statusText(t("preparing"))).toBe("Estamos preparando tu pedido");
     expect(statusText(t("ready", "serve"))).toBe("Tu pedido está listo. Te lo llevamos a Mesa 7");
-    expect(statusText(t("ready", "pickup"))).toBe(
-      "Tu pedido está listo. Pasa a recogerlo en Mesa 7",
-    );
+    expect(statusText(t("ready", "pickup"))).toBe("Tu pedido está listo. Pasa a recogerlo en Mesa 7");
     expect(statusText(t("delivered"))).toBe("Pedido entregado. ¡Gracias!");
     expect(statusText(t("expired"))).toBe("Tu pedido venció porque no se pagó a tiempo");
     expect(statusText(t("cancelled"))).toBe("El local canceló tu pedido");
@@ -220,6 +219,16 @@ describe("errores del pedido", () => {
     expect(describeProblem({ kind: "network" }).message).toContain("conexión");
   });
 
+  it("demasiados pedidos sin pagar manda a la caja", () => {
+    const p = describeProblem({
+      kind: "error",
+      status: 429,
+      error: parseApiError({ error: { code: "TOO_MANY_PENDING", message: "x" } }, 429),
+    });
+    expect(p.message).toBe("Hay demasiados pedidos sin pagar en esta mesa. Pide ayuda en la caja.");
+    expect(p.refreshCatalog).toBe(false);
+  });
+
   it("un error desconocido no muestra jerga técnica", () => {
     const p = describeProblem({
       kind: "error",
@@ -227,5 +236,18 @@ describe("errores del pedido", () => {
       error: parseApiError(null, 500),
     });
     expect(p.message).toBe("No pudimos enviar tu pedido. Intenta de nuevo en unos segundos.");
+  });
+});
+
+describe("trackingStreamURL", () => {
+  it("se conecta mientras el pedido puede cambiar", () => {
+    for (const st of ["awaiting_payment", "received", "preparing", "ready"] as const) {
+      expect(trackingStreamURL("abc_-1", st)).toBe("/api/public/orders/abc_-1/stream");
+    }
+  });
+  it("no se conecta con el pedido terminado (el servidor responde 404)", () => {
+    for (const st of ["delivered", "cancelled", "expired"] as const) {
+      expect(trackingStreamURL("abc", st)).toBeNull();
+    }
   });
 });

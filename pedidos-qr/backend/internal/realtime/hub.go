@@ -54,7 +54,8 @@ const (
 
 type subscriber struct {
 	ch      chan Event
-	orderID *uuid.UUID
+	orderID *uuid.UUID // nil = el panel (todo el local)
+	ip      string     // solo en los públicos, para el límite por IP
 }
 
 // Hub mantiene una conexión LISTEN y reparte eventos a los suscriptores.
@@ -71,7 +72,11 @@ type Hub struct {
 
 	mu    sync.Mutex
 	subs  map[uuid.UUID]map[*subscriber]struct{}
-	total int
+	total int // panel + públicos
+	// Cupos separados (hallazgo M1): los clientes nunca agotan el cupo de las cajas.
+	panelTotal  int
+	publicTotal int
+	publicByIP  map[string]int
 }
 
 // NewHub prepara el hub; la conexión se abre en Run.
@@ -84,6 +89,7 @@ func NewHub(databaseURL string, log *slog.Logger) *Hub {
 		maxBackoff:     defaultMaxBackoff,
 		healthInterval: defaultHealthInterval,
 		subs:           make(map[uuid.UUID]map[*subscriber]struct{}),
+		publicByIP:     make(map[string]int),
 	}
 }
 
@@ -231,27 +237,41 @@ func send(ch chan Event, ev Event) {
 // pedido. La función devuelta cancela la suscripción (se puede llamar varias
 // veces). El canal no se cierra nunca: el lector termina por su contexto.
 func (h *Hub) Subscribe(storeID uuid.UUID, orderID *uuid.UUID) (<-chan Event, func()) {
-	ch, cancel, _ := h.subscribe(storeID, orderID, func(map[*subscriber]struct{}, int) bool { return true })
+	ch, cancel, _ := h.subscribe(storeID, orderID, "", func(usage) bool { return true })
 	return ch, cancel
 }
 
-// allowFunc decide si entra un suscriptor más, viendo los que ya tiene el
-// local y el total del hub. Corre con h.mu tomado: no debe llamar al hub.
-type allowFunc func(store map[*subscriber]struct{}, total int) bool
+// usage es lo que ve allowFunc para decidir si entra un suscriptor más.
+type usage struct {
+	store       map[*subscriber]struct{} // los del local (puede ser nil)
+	panelTotal  int                      // pantallas del panel en la instancia
+	publicTotal int                      // streams públicos en la instancia
+	ipCount     int                      // streams públicos de esa IP
+}
+
+// allowFunc decide si entra un suscriptor más. Corre con h.mu tomado: no debe
+// llamar al hub.
+type allowFunc func(u usage) bool
 
 // subscribe es Subscribe con un límite que se revisa bajo el candado, para
-// que dos conexiones a la vez no se pasen.
-func (h *Hub) subscribe(storeID uuid.UUID, orderID *uuid.UUID, allow allowFunc) (<-chan Event, func(), bool) {
+// que dos conexiones a la vez no se pasen. ip solo cuenta en los públicos.
+func (h *Hub) subscribe(storeID uuid.UUID, orderID *uuid.UUID, ip string, allow allowFunc) (<-chan Event, func(), bool) {
 	if orderID != nil {
 		id := *orderID // copia: el llamador puede reutilizar su variable
 		orderID = &id
+	} else {
+		ip = ""
 	}
-	s := &subscriber{ch: make(chan Event, subscriberBuffer), orderID: orderID}
+	s := &subscriber{ch: make(chan Event, subscriberBuffer), orderID: orderID, ip: ip}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	set := h.subs[storeID]
-	if !allow(set, h.total) {
+	u := usage{store: set, panelTotal: h.panelTotal, publicTotal: h.publicTotal}
+	if ip != "" {
+		u.ipCount = h.publicByIP[ip]
+	}
+	if !allow(u) {
 		return nil, func() {}, false
 	}
 	if set == nil {
@@ -259,7 +279,7 @@ func (h *Hub) subscribe(storeID uuid.UUID, orderID *uuid.UUID, allow allowFunc) 
 		h.subs[storeID] = set
 	}
 	set[s] = struct{}{}
-	h.total++
+	h.count(s, 1)
 
 	var once sync.Once
 	return s.ch, func() {
@@ -267,12 +287,28 @@ func (h *Hub) subscribe(storeID uuid.UUID, orderID *uuid.UUID, allow allowFunc) 
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			delete(set, s)
-			h.total--
+			h.count(s, -1)
 			if len(h.subs[storeID]) == 0 {
 				delete(h.subs, storeID)
 			}
 		})
 	}, true
+}
+
+// count suma o resta un suscriptor de los totales. Con h.mu tomado.
+func (h *Hub) count(s *subscriber, d int) {
+	h.total += d
+	if s.orderID == nil {
+		h.panelTotal += d
+		return
+	}
+	h.publicTotal += d
+	if s.ip != "" {
+		h.publicByIP[s.ip] += d
+		if h.publicByIP[s.ip] <= 0 {
+			delete(h.publicByIP, s.ip)
+		}
+	}
 }
 
 func sleep(ctx context.Context, d time.Duration) bool {

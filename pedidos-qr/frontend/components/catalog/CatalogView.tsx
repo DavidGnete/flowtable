@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 
+import { Button, EmptyState, Notice } from "@/components/ui";
 import { useCart } from "@/lib/cart/use-cart";
 import type { Product, PublicCatalog } from "@/lib/catalog/types";
 import { catalogTitle } from "@/lib/copy";
@@ -16,6 +17,7 @@ import { Checkout } from "./Checkout";
 import { MyOrders } from "./MyOrders";
 import { ProductItem } from "./ProductItem";
 import { ProductSheet } from "./ProductSheet";
+import { StoreHeader } from "./StoreHeader";
 
 type Props = { qrToken: string; catalog: PublicCatalog };
 
@@ -65,61 +67,52 @@ export function CatalogView({ qrToken, catalog }: Props) {
   }
 
   return (
-    <div className={`mx-auto max-w-3xl ${cart.view.count > 0 ? "pb-28" : "pb-8"}`}>
+    <div className={`mx-auto max-w-3xl ${cart.view.count > 0 ? "pb-32" : "pb-10"}`}>
       {!online && (
-        <p
-          role="status"
-          className="sticky top-0 z-30 bg-t-text px-4 py-2 text-center text-sm font-semibold text-t-background"
-        >
-          Sin conexión. Revisa tu internet para seguir pidiendo.
-        </p>
+        <Notice tone="offline" sticky className="z-30 py-3" title="Sin conexión">
+          Revisa tu internet para seguir pidiendo.
+        </Notice>
       )}
 
-      <header className="px-4 pt-6 pb-4">
-        <h1 className="font-t-title text-3xl leading-tight font-bold">{store.name}</h1>
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-t-muted">
-          <span>{title}</span>
-          {point.showLabel && (
-            <span className="rounded-t border border-t-border bg-t-surface px-3 py-1 text-sm font-semibold text-t-text">
-              {point.label}
-            </span>
-          )}
-        </p>
-      </header>
+      {/* Encabezado con la marca del local (portada, logo, color): se nota de quién es la carta. */}
+      <StoreHeader
+        name={store.name}
+        title={title}
+        pointLabel={point.showLabel ? point.label : null}
+        logoKey={catalog.theme.logoKey}
+        coverKey={catalog.theme.coverKey}
+        preload
+      />
 
-      {!store.isOpen && (
-        <p role="status" className="mx-4 mb-4 rounded-t border border-t-border bg-t-surface p-4">
-          <strong className="block">El local está cerrado</strong>
-          Puedes ver la {title.toLowerCase()}, pero por ahora no recibe pedidos.
-        </p>
-      )}
+      <div className="flex flex-col gap-4 px-4 pt-5 empty:hidden">
+        {!store.isOpen && (
+          <Notice title="El local está cerrado">
+            Puedes ver la {title.toLowerCase()}, pero por ahora no recibe pedidos.
+          </Notice>
+        )}
 
-      <MyOrders qrToken={qrToken} />
-
-      {cart.view.removed.length > 0 && (
-        <div role="status" className="mx-4 mb-4 rounded-t border border-t-border bg-t-surface p-4">
-          <p>
-            Quitamos de tu pedido {cart.view.removed.join(", ")} porque ya no{" "}
-            {cart.view.removed.length === 1 ? "está disponible" : "están disponibles"}.
-          </p>
-          <button
-            type="button"
-            onClick={cart.dismissRemoved}
-            className="mt-2 min-h-11 font-semibold underline"
+        {cart.view.removed.length > 0 && (
+          <Notice
+            title={`Quitamos de tu pedido ${cart.view.removed.join(", ")}`}
+            action={
+              <Button variant="ghost" onClick={cart.dismissRemoved} className="underline">
+                Entendido
+              </Button>
+            }
           >
-            Entendido
-          </button>
-        </div>
-      )}
+            {cart.view.removed.length === 1 ? "Ya no está disponible." : "Ya no están disponibles."}
+          </Notice>
+        )}
+
+        <MyOrders qrToken={qrToken} />
+      </div>
 
       {categories.length === 0 ? (
-        <div className="px-4 py-16 text-center">
-          <h2 className="font-t-title text-xl font-bold">Aún no hay productos</h2>
-          <p className="mt-2 text-t-muted">
-            Este local está preparando su {title.toLowerCase()}. Vuelve a intentarlo en unos
-            minutos.
-          </p>
-        </div>
+        <EmptyState
+          className="mx-4 mt-6"
+          title="Aún no hay productos"
+          description={`Este local está preparando su ${title.toLowerCase()}. Vuelve a intentarlo en unos minutos.`}
+        />
       ) : (
         <>
           <CategoryNav categories={categories} />
@@ -128,9 +121,9 @@ export function CatalogView({ qrToken, catalog }: Props) {
               key={c.id}
               id={sectionId(c.id)}
               aria-labelledby={`${sectionId(c.id)}-h`}
-              className="scroll-mt-16 px-4 pt-6"
+              className="scroll-mt-16 px-4 pt-8"
             >
-              <h2 id={`${sectionId(c.id)}-h`} className="font-t-title mb-3 text-xl font-bold">
+              <h2 id={`${sectionId(c.id)}-h`} className="mb-3 font-ui-title text-2xl leading-tight font-bold">
                 {c.name}
               </h2>
               <ul className={layout === "fotos" ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : ""}>

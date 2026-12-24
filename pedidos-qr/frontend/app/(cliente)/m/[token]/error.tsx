@@ -1,18 +1,22 @@
 "use client";
 
+import { StatusScreen } from "@/components/catalog/StatusScreen";
+import { Button } from "@/components/ui";
+import { OfflineIcon } from "@/components/ui/icons";
+
 // La API no respondió o falló. Se puede reintentar sin recargar.
 export default function CatalogError({ retry }: { error: unknown; retry: () => void }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-3 bg-p-background px-6 text-p-text">
-      <h1 className="text-2xl font-bold">No pudimos cargar el catálogo</h1>
-      <p className="text-p-muted">Revisa tu conexión a internet e intenta de nuevo.</p>
-      <button
-        type="button"
-        onClick={() => retry()}
-        className="mt-2 min-h-12 rounded-lg bg-p-action px-5 font-semibold text-p-on-action"
-      >
-        Intentar de nuevo
-      </button>
-    </main>
+    <StatusScreen
+      icon={<OfflineIcon />}
+      title="No pudimos cargar el catálogo"
+      action={
+        <Button size="lg" fullWidth onClick={() => retry()}>
+          Intentar de nuevo
+        </Button>
+      }
+    >
+      Revisa tu conexión a internet e intenta de nuevo.
+    </StatusScreen>
   );
 }

@@ -133,12 +133,14 @@ SELECT o.number, o.status, o.payment_method, o.late_payment, o.point_label,
        o.created_at, o.expires_at
 FROM orders o
 JOIN service_points sp ON sp.id = o.service_point_id
-WHERE o.id = @id;
+WHERE o.id = @id
+  -- Seguimiento con vencimiento (B3): pedidos viejos responden 404.
+  AND o.created_at > now() - make_interval(days => @max_age_days::int);
 
 -- name: ListBoardOrders :many
 -- Tablero de caja: por cobrar en caja sin vencer, activos y entregados de las
 -- últimas 3 horas. Los pedidos en línea sin pagar no se muestran.
-SELECT o.id, o.number, o.status, o.point_label, sp.kind AS point_kind, o.fulfillment,
+SELECT o.id, o.number, o.status, o.service_point_id, o.point_label, sp.kind AS point_kind, o.fulfillment,
        o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
        o.late_payment,
        EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
@@ -154,7 +156,7 @@ WHERE (o.status = 'awaiting_payment' AND o.payment_method = 'counter' AND o.expi
 ORDER BY o.created_at, o.number;
 
 -- name: GetBoardOrder :one
-SELECT o.id, o.number, o.status, o.point_label, sp.kind AS point_kind, o.fulfillment,
+SELECT o.id, o.number, o.status, o.service_point_id, o.point_label, sp.kind AS point_kind, o.fulfillment,
        o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
        o.late_payment,
        EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
@@ -169,3 +171,39 @@ SELECT order_id, product_name, quantity, unit_price_cents, modifiers, notes
 FROM order_items
 WHERE order_id = ANY(@order_ids::uuid[])
 ORDER BY order_id, id;
+
+
+-- name: CountPendingOrders :one
+-- Pedidos sin pagar y sin vencer, en el punto y en todo el local (tope contra
+-- pedidos falsos). Corre después de NextOrderNumber, que bloquea el contador
+-- del local y del día: dos creaciones a la vez en el mismo local cuentan en orden.
+SELECT count(*) FILTER (WHERE service_point_id = @service_point_id)::int AS at_point,
+       count(*)::int AS in_store
+FROM orders
+WHERE status = 'awaiting_payment' AND expires_at > now();
+
+-- name: GetOrderStreamState :one
+-- Para el stream público: estado, si el pedido es reciente y si venció hace
+-- poco (aún puede llegar un pago tardío).
+SELECT status,
+       (created_at > now() - make_interval(days => @max_age_days::int))::bool AS recent,
+       (expires_at > now() - make_interval(mins => @late_payment_minutes::int))::bool AS recently_expired
+FROM orders
+WHERE id = @id;
+
+-- name: ListStoreIDs :many
+-- Tarea de retención: stores no tiene RLS; solo se leen los IDs.
+SELECT id FROM stores ORDER BY id;
+
+-- name: ScrubOldCustomerNames :execrows
+-- Retención de datos personales (Ley 1581): borra el nombre del cliente de
+-- los pedidos viejos, por lotes.
+UPDATE orders SET customer_name = ''
+WHERE id IN (
+  SELECT o.id FROM orders o
+  WHERE o.customer_name <> ''
+    AND o.created_at < now() - make_interval(days => @max_age_days::int)
+  ORDER BY o.created_at
+  LIMIT @batch_size::int
+  FOR UPDATE SKIP LOCKED
+);

@@ -46,7 +46,7 @@ export function CategoryNav({ categories }: { categories: Category[] }) {
     <nav
       ref={navRef}
       aria-label="Categorías"
-      className="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-t-border bg-t-background px-4 py-2 [scrollbar-width:none]"
+      className="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-ui-border bg-ui-bg/95 px-4 py-2.5 backdrop-blur-md [scrollbar-width:none]"
     >
       {categories.map((c) => {
         const isActive = c.id === active;
@@ -60,8 +60,10 @@ export function CategoryNav({ categories }: { categories: Category[] }) {
               setActive(c.id);
               document.getElementById(sectionId(c.id))?.scrollIntoView({ block: "start" });
             }}
-            className={`min-h-11 shrink-0 rounded-t px-4 text-[15px] font-semibold whitespace-nowrap ${
-              isActive ? "bg-t-brand text-t-on-brand" : "border border-t-border bg-t-surface text-t-text"
+            className={`min-h-11 shrink-0 rounded-ui px-4 text-[15px] font-semibold whitespace-nowrap transition-colors focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-ui-text ${
+              isActive
+                ? "bg-ui-accent text-ui-on-accent"
+                : "border border-ui-border bg-ui-surface text-ui-text hover:bg-ui-subtle"
             }`}
           >
             {c.name}

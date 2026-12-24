@@ -58,22 +58,23 @@ type Tracking struct {
 
 // BoardOrder es un pedido en el tablero de caja.
 type BoardOrder struct {
-	ID            uuid.UUID `json:"id"`
-	Number        int32     `json:"number"`
-	Status        Status    `json:"status"`
-	PointLabel    string    `json:"pointLabel"`
-	PointKind     string    `json:"pointKind"`
-	Fulfillment   string    `json:"fulfillment"`
-	CustomerName  string    `json:"customerName"`
-	PaymentMethod string    `json:"paymentMethod"`
-	Paid          bool      `json:"paid"`
-	LatePayment   bool      `json:"latePayment"`
-	VerifyAge     bool      `json:"verifyAge"`
-	Items         []Item    `json:"items"`
-	Notes         string    `json:"notes"`
-	TotalCents    int64     `json:"totalCents"`
-	CreatedAt     time.Time `json:"createdAt"`
-	ExpiresAt     time.Time `json:"expiresAt"`
+	ID             uuid.UUID `json:"id"`
+	Number         int32     `json:"number"`
+	Status         Status    `json:"status"`
+	ServicePointID uuid.UUID `json:"servicePointId"`
+	PointLabel     string    `json:"pointLabel"`
+	PointKind      string    `json:"pointKind"`
+	Fulfillment    string    `json:"fulfillment"`
+	CustomerName   string    `json:"customerName"`
+	PaymentMethod  string    `json:"paymentMethod"`
+	Paid           bool      `json:"paid"`
+	LatePayment    bool      `json:"latePayment"`
+	VerifyAge      bool      `json:"verifyAge"`
+	Items          []Item    `json:"items"`
+	Notes          string    `json:"notes"`
+	TotalCents     int64     `json:"totalCents"`
+	CreatedAt      time.Time `json:"createdAt"`
+	ExpiresAt      time.Time `json:"expiresAt"`
 }
 
 // Board es la respuesta de GET /panel/orders.
@@ -116,7 +117,7 @@ func GetTracking(ctx context.Context, pool *pgxpool.Pool, token string) (Trackin
 	}
 	err = db.WithTenant(ctx, pool, target.StoreID, func(tx pgx.Tx) error {
 		q := orderdb.New(tx)
-		o, err := q.GetTrackingOrder(ctx, target.OrderID)
+		o, err := q.GetTrackingOrder(ctx, orderdb.GetTrackingOrderParams{ID: target.OrderID, MaxAgeDays: TrackingMaxAgeDays})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errOrderNotFound()
 		}
@@ -221,7 +222,7 @@ func loadBoardOrder(ctx context.Context, q *orderdb.Queries, id uuid.UUID) (Boar
 
 func toBoardOrder(o orderdb.ListBoardOrdersRow, items []Item) BoardOrder {
 	return BoardOrder{
-		ID: o.ID, Number: o.Number, Status: o.Status,
+		ID: o.ID, Number: o.Number, Status: o.Status, ServicePointID: o.ServicePointID,
 		PointLabel: o.PointLabel, PointKind: string(o.PointKind), Fulfillment: string(o.Fulfillment),
 		CustomerName: o.CustomerName, PaymentMethod: string(o.PaymentMethod),
 		Paid: o.Paid, LatePayment: o.LatePayment, VerifyAge: o.VerifyAge,

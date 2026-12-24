@@ -8,8 +8,11 @@ import (
 
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://app_api:secreto-ficticio@localhost/pedidos")
-	t.Setenv("APP_ENV", "")
+	t.Setenv("APP_ENV", "development")
 	t.Setenv("HTTP_ADDR", "")
+	t.Setenv("PANEL_DEV_MODE", "")
+	t.Setenv("PUBLIC_BASE_URL", "")
+	t.Setenv("TRUSTED_PROXIES", "")
 	t.Setenv("DB_MAX_CONNS", "")
 	t.Setenv("LOG_LEVEL", "")
 
@@ -93,5 +96,44 @@ func TestTrustedProxies(t *testing.T) {
 	t.Setenv("TRUSTED_PROXIES", "cualquiera")
 	if _, err := Load(); err == nil {
 		t.Fatal("una red inválida debe dar error")
+	}
+}
+
+// A2: cerrado por defecto. Sin APP_ENV la API no arranca, y el panel sin
+// login nunca acepta una URL pública.
+func TestClosedByDefault(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://app_api:secreto-ficticio@localhost/pedidos")
+	t.Setenv("TRUSTED_PROXIES", "")
+
+	t.Setenv("APP_ENV", "")
+	t.Setenv("PANEL_DEV_MODE", "")
+	t.Setenv("PUBLIC_BASE_URL", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "APP_ENV") {
+		t.Fatalf("sin APP_ENV debe negarse a arrancar, error = %v", err)
+	}
+
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("PANEL_DEV_MODE", "true")
+	for _, base := range []string{"https://pedidos.example.com", "http://203.0.113.5:3000"} {
+		t.Setenv("PUBLIC_BASE_URL", base)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PANEL_DEV_MODE") {
+			t.Fatalf("modo sin login con %s debe negarse, error = %v", base, err)
+		}
+	}
+	t.Setenv("PUBLIC_BASE_URL", "http://192.168.1.20:3000")
+	if _, err := Load(); err != nil {
+		t.Fatalf("modo sin login en la red local debe arrancar: %v", err)
+	}
+
+	// B4: producción exige https.
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("PANEL_DEV_MODE", "")
+	t.Setenv("PUBLIC_BASE_URL", "http://pedidos.example.com")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Fatalf("producción con http debe negarse, error = %v", err)
+	}
+	t.Setenv("PUBLIC_BASE_URL", "https://pedidos.example.com")
+	if _, err := Load(); err != nil {
+		t.Fatalf("producción con https debe arrancar: %v", err)
 	}
 }

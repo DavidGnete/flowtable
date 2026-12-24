@@ -90,13 +90,19 @@ export function Input({ label, hint, error, optional, className, prefix, suffix,
       {prefix || suffix ? (
         <div className="relative">
           {prefix && (
-            <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ui-muted">
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ui-muted"
+            >
               {prefix}
             </span>
           )}
           {input}
           {suffix && (
-            <span aria-hidden className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-ui-muted">
+            <span
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-ui-muted"
+            >
               {suffix}
             </span>
           )}
@@ -115,7 +121,12 @@ export function Textarea({ label, hint, error, optional, className, id, rows = 3
   const fid = id ?? auto;
   return (
     <Shell id={fid} label={label} hint={hint} error={error} optional={optional} className={className}>
-      <textarea {...a11y(fid, hint, error)} rows={rows} className={cx(controlClasses(Boolean(error)), "py-2.5")} {...rest} />
+      <textarea
+        {...a11y(fid, hint, error)}
+        rows={rows}
+        className={cx(controlClasses(Boolean(error)), "py-2.5")}
+        {...rest}
+      />
     </Shell>
   );
 }
@@ -143,6 +154,8 @@ type ChoiceGroupProps<T extends string> = {
   value: T;
   onChange: (value: T) => void;
   hint?: ReactNode;
+  /** Opciones del mismo ancho en cuadrícula (2 por fila en celular). Útil con hint o con muchas opciones. */
+  grid?: boolean;
   className?: string;
 };
 
@@ -157,13 +170,20 @@ export function ChoiceGroup<T extends string>({
   value,
   onChange,
   hint,
+  grid = false,
   className,
 }: ChoiceGroupProps<T>) {
   return (
     <fieldset className={cx("flex flex-col gap-2", className)}>
       <legend className="mb-1.5 font-semibold text-ui-text">{legend}</legend>
       {hint && <p className="-mt-1 mb-1 text-sm text-ui-muted">{hint}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div
+        className={
+          grid
+            ? "grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]"
+            : "flex flex-wrap gap-2"
+        }
+      >
         {options.map((o) => (
           <label
             key={o.value}

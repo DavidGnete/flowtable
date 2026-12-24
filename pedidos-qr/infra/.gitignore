@@ -1,0 +1,11 @@
+# Estado, planes y valores reales: nunca al repositorio.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+terraform.tfvars
+*.auto.tfvars
+backend.hcl
+# El archivo de bloqueo de proveedores SÍ se sube (.terraform.lock.hcl).

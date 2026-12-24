@@ -3,6 +3,9 @@
 import Image from "next/image";
 import { useState } from "react";
 
+import { Button, Textarea } from "@/components/ui";
+import { CloseIcon } from "@/components/ui/icons";
+import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { MAX_NOTES, MAX_QUANTITY } from "@/lib/cart/cart";
 import {
   groupHint,
@@ -68,6 +71,21 @@ function ProductForm({
   else if (!product.isAvailable) buttonText = "Agotado";
   else if (missing.length > 0) buttonText = `Elige: ${missing[0].name}`;
 
+  const closeButton = (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Cerrar"
+      className={
+        img
+          ? "absolute top-3 right-3 grid size-11 place-items-center rounded-full bg-ui-surface/90 text-ui-text shadow-ui backdrop-blur-sm"
+          : "-mt-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-full text-ui-muted hover:bg-ui-subtle hover:text-ui-text"
+      }
+    >
+      <CloseIcon />
+    </button>
+  );
+
   return (
     <form
       className="flex max-h-[92dvh] flex-col"
@@ -78,35 +96,38 @@ function ProductForm({
         onClose();
       }}
     >
-      <div className="overflow-y-auto">
+      {/* Chrome enfoca el área desplazable al abrir el diálogo: sin anillo ahí. */}
+      <div className="overflow-y-auto outline-none">
         {img && (
-          <Image
-            src={img}
-            alt=""
-            width={640}
-            height={400}
-            className="aspect-[16/10] w-full object-cover"
-          />
+          <div className="relative">
+            <Image
+              src={img}
+              alt=""
+              width={640}
+              height={400}
+              sizes="(max-width: 512px) 100vw, 512px"
+              className="aspect-16/10 w-full bg-ui-subtle object-cover"
+            />
+            {closeButton}
+          </div>
         )}
-        <div className="flex flex-col gap-2 p-4">
+        <div className="flex flex-col gap-2 px-5 pt-5 pb-4">
           <div className="flex items-start justify-between gap-3">
-            <h2 id="product-title" className="font-t-title text-2xl leading-tight font-bold">
+            <h2 id="product-title" className="font-ui-title text-2xl leading-tight font-bold text-balance">
               {product.name}
             </h2>
-            <button
-              type="button"
-              onClick={onClose}
-              className="-mt-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-full text-2xl"
-              aria-label="Cerrar"
-            >
-              ×
-            </button>
+            {!img && closeButton}
           </div>
-          {product.description && <p className="text-t-muted">{product.description}</p>}
-          <p className="font-semibold tabular-nums">{formatCOP(product.priceCents)}</p>
+          {product.description && (
+            <p className="leading-relaxed text-ui-muted text-pretty">{product.description}</p>
+          )}
+          <p className="text-lg font-semibold tabular-nums">{formatCOP(product.priceCents)}</p>
           {product.isAgeRestricted && (
-            <p className="rounded-t border border-t-border p-3 text-sm">
-              Producto para mayores de 18 años. Te pueden pedir tu documento al entregarlo.
+            <p className="mt-1 flex items-start gap-2 rounded-ui border border-ui-border bg-ui-subtle p-3 text-sm">
+              <span aria-hidden className="font-bold">
+                +18
+              </span>
+              <span>Producto para mayores de 18 años. Te pueden pedir tu documento al entregarlo.</span>
             </p>
           )}
         </div>
@@ -114,94 +135,73 @@ function ProductForm({
         {product.modifierGroups.map((g) => {
           const chosen = selection[g.id] ?? [];
           const single = g.maxSelect === 1;
+          const required = g.minSelect > 0;
+          // Línea superior con sombra: un borde real lo corta la leyenda.
           return (
-            <fieldset key={g.id} className="border-t border-t-border px-4 py-3">
-              <legend className="flex w-full items-baseline justify-between pt-3">
-                <span className="font-semibold">{g.name}</span>
-                <span className="text-sm text-t-muted">
+            <fieldset key={g.id} className="px-5 pt-2 pb-3 shadow-[inset_0_1px_0_var(--ui-border)]">
+              <legend className="flex w-full items-baseline justify-between gap-3 pt-4">
+                <span className="font-ui-title text-lg font-bold">{g.name}</span>
+                <span className="shrink-0 text-sm text-ui-muted">
                   {groupHint(g)}
-                  {g.minSelect > 0 ? " · Obligatorio" : ""}
+                  {required ? " · Obligatorio" : ""}
                 </span>
               </legend>
-              <div className="mt-1 flex flex-col">
-                {g.modifiers.map((m) => (
-                  <label
-                    key={m.id}
-                    className={`flex min-h-11 items-center gap-3 py-1 ${m.isAvailable ? "" : "opacity-50"}`}
-                  >
-                    <input
-                      type={single ? "radio" : "checkbox"}
-                      name={g.id}
-                      checked={chosen.includes(m.id)}
-                      disabled={!m.isAvailable}
-                      onChange={() => setSelection((s) => toggle(g, s, m.id))}
-                      onClick={() => {
-                        // Un radio marcado no se desmarca solo: si el grupo es
-                        // opcional, el segundo toque lo quita.
-                        if (single && g.minSelect === 0 && chosen.includes(m.id)) {
-                          setSelection((s) => toggle(g, s, m.id));
-                        }
-                      }}
-                      className="size-5 accent-[var(--t-brand)]"
-                    />
-                    <span className="flex-1">{m.name}</span>
-                    <span className="text-sm text-t-muted tabular-nums">
-                      {m.isAvailable ? formatExtra(m.priceCents) : "Agotado"}
-                    </span>
-                  </label>
-                ))}
+              <div className="mt-2 flex flex-col gap-1.5">
+                {g.modifiers.map((m) => {
+                  const checked = chosen.includes(m.id);
+                  return (
+                    <label
+                      key={m.id}
+                      className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-ui border px-3 py-2 transition-colors has-focus-visible:outline-3 has-focus-visible:outline-offset-1 has-focus-visible:outline-ui-text ${
+                        checked ? "border-ui-accent bg-ui-subtle" : "border-ui-border hover:bg-ui-subtle"
+                      } ${m.isAvailable ? "" : "cursor-not-allowed opacity-50"}`}
+                    >
+                      <input
+                        type={single ? "radio" : "checkbox"}
+                        name={g.id}
+                        checked={checked}
+                        disabled={!m.isAvailable}
+                        onChange={() => setSelection((s) => toggle(g, s, m.id))}
+                        onClick={() => {
+                          // Un radio marcado no se desmarca solo: si el grupo es
+                          // opcional, el segundo toque lo quita.
+                          if (single && g.minSelect === 0 && checked) {
+                            setSelection((s) => toggle(g, s, m.id));
+                          }
+                        }}
+                        className="size-5 shrink-0 accent-ui-accent"
+                      />
+                      <span className="flex-1">{m.name}</span>
+                      <span className="text-sm text-ui-muted tabular-nums">
+                        {m.isAvailable ? formatExtra(m.priceCents) : "Agotado"}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             </fieldset>
           );
         })}
 
-        <div className="border-t border-t-border p-4">
-          <label htmlFor="notes" className="font-semibold">
-            Nota para el local <span className="font-normal text-t-muted">(opcional)</span>
-          </label>
-          <textarea
+        <div className="border-t border-ui-border px-5 pt-4 pb-5">
+          <Textarea
             id="notes"
+            label="Nota para el local"
+            optional
             value={notes}
             maxLength={MAX_NOTES}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
             placeholder="Ej.: sin cebolla"
-            className="mt-2 w-full rounded-t border border-t-border bg-t-background p-3 text-base"
           />
         </div>
       </div>
 
-      <div className="flex items-center gap-3 border-t border-t-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-center rounded-t border border-t-border">
-          <button
-            type="button"
-            aria-label="Quitar uno"
-            disabled={quantity <= 1}
-            onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-            className="grid size-11 place-items-center text-xl disabled:opacity-40"
-          >
-            −
-          </button>
-          <span className="w-8 text-center font-semibold tabular-nums" aria-live="polite">
-            {quantity}
-          </span>
-          <button
-            type="button"
-            aria-label="Agregar uno"
-            disabled={quantity >= MAX_QUANTITY}
-            onClick={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
-            className="grid size-11 place-items-center text-xl disabled:opacity-40"
-          >
-            +
-          </button>
-        </div>
-        <button
-          type="submit"
-          disabled={!canAdd}
-          className="min-h-12 flex-1 rounded-t bg-t-brand px-4 font-semibold text-t-on-brand tabular-nums disabled:opacity-50"
-        >
+      <div className="flex items-center gap-3 border-t border-ui-border bg-ui-surface px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <QuantityStepper value={quantity} onChange={setQuantity} max={MAX_QUANTITY} announce />
+        <Button type="submit" size="lg" disabled={!canAdd} className="flex-1 tabular-nums">
           {buttonText}
-        </button>
+        </Button>
       </div>
     </form>
   );

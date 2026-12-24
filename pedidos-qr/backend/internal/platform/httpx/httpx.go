@@ -23,6 +23,7 @@ type Pinger interface {
 func NewRouter(log *slog.Logger, db Pinger, mount func(r chi.Router)) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	r.Use(securityHeaders)
 	r.Use(requestLogger(log))
 	r.Use(middleware.Recoverer)
 

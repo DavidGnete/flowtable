@@ -3,6 +3,9 @@
 import Image from "next/image";
 import { useState, type FormEvent } from "react";
 
+import { Button, buttonClasses, Card, cx, Input, Notice, Select, Switch, Textarea } from "@/components/ui";
+import { BackIcon } from "@/components/ui/icons";
+import { RowSwitch } from "@/components/ui/RowSwitch";
 import { imageURL } from "@/lib/images";
 import { createProduct, setModifierGroups, updateProduct, uploadImage } from "@/lib/panel/api";
 import { errorText } from "@/lib/panel/errors";
@@ -18,16 +21,26 @@ import {
 } from "@/lib/panel/product-form";
 import type { AdminCategory, AdminProduct, GroupInput } from "@/lib/panel/types";
 
-import { Button, Card, Field, inputClass, Notice } from "./ui";
+import { DownIcon, PhotoIcon, PlusIcon, UpIcon } from "./icons";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+// Campo sin etiqueta visible para las filas de opciones (llevan aria-label).
+// Mismo aspecto que los campos de components/ui.
+const bareInput =
+  "w-full min-h-11 rounded-ui border border-ui-field bg-ui-surface px-3 text-base text-ui-text " +
+  "placeholder:text-ui-muted focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-ui-text";
 
 function groupsOf(p: AdminProduct): GroupInput[] {
   return (p.modifierGroups ?? []).map((g) => ({
     name: g.name,
     minSelect: g.minSelect,
     maxSelect: g.maxSelect,
-    modifiers: g.modifiers.map((m) => ({ name: m.name, priceCents: m.priceCents, isAvailable: m.isAvailable })),
+    modifiers: g.modifiers.map((m) => ({
+      name: m.name,
+      priceCents: m.priceCents,
+      isAvailable: m.isAvailable,
+    })),
   }));
 }
 
@@ -56,7 +69,10 @@ export function ProductForm({
 
   const set = (patch: Partial<ProductDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const setGroup = (key: string, patch: Partial<GroupDraft>) =>
-    setDraft((d) => ({ ...d, groups: d.groups.map((g) => (g.key === key ? { ...g, ...patch } : g)) }));
+    setDraft((d) => ({
+      ...d,
+      groups: d.groups.map((g) => (g.key === key ? { ...g, ...patch } : g)),
+    }));
 
   async function onPhoto(file: File | undefined) {
     if (!file) return;
@@ -106,50 +122,68 @@ export function ProductForm({
 
   const photo = imageURL(draft.imageKey);
 
-  return (
-    <Card className="max-w-3xl">
-      <h2 className="mb-4 text-2xl font-bold">{product ? `Editar "${product.name}"` : "Nuevo producto"}</h2>
-      <form onSubmit={submit} className="flex flex-col gap-5">
-        <Field label="Nombre">
-          <input className={inputClass} value={draft.name} onChange={(e) => set({ name: e.target.value })} maxLength={80} />
-        </Field>
+  const updateModifier = (g: GroupDraft, key: string, patch: Partial<GroupDraft["modifiers"][number]>) =>
+    setGroup(g.key, {
+      modifiers: g.modifiers.map((x) => (x.key === key ? { ...x, ...patch } : x)),
+    });
 
-        <Field label="Descripción (opcional)" hint="Qué trae, tamaño, ingredientes.">
-          <textarea
-            className={`${inputClass} min-h-20 py-2`}
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-8">
+      <div>
+        <Button variant="ghost" className="-ml-3 text-ui-muted" onClick={onCancel} disabled={busy}>
+          <BackIcon width={16} height={16} />
+          Catálogo
+        </Button>
+        <h1 className="mt-1 font-ui-title text-3xl leading-tight font-bold tracking-tight text-balance">
+          {product ? `Editar “${product.name}”` : "Nuevo producto"}
+        </h1>
+      </div>
+
+      <form onSubmit={submit} className="flex flex-col gap-6">
+        <Card as="section" padding="lg" className="flex flex-col gap-6" aria-label="Datos del producto">
+          <Input
+            label="Nombre"
+            value={draft.name}
+            onChange={(e) => set({ name: e.target.value })}
+            maxLength={80}
+          />
+          <Textarea
+            label="Descripción"
+            optional
+            hint="Qué trae, tamaño, ingredientes."
             value={draft.description}
             onChange={(e) => set({ description: e.target.value })}
             maxLength={300}
           />
-        </Field>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Precio en pesos" hint="Con impuesto incluido. Ejemplo: 28000.">
-            <span className="flex items-center gap-2">
-              <span className="text-lg font-semibold">$</span>
-              <input
-                className={inputClass}
-                inputMode="numeric"
-                value={draft.price}
-                onChange={(e) => set({ price: e.target.value })}
-                placeholder="28000"
-              />
-            </span>
-          </Field>
-          <Field label="Categoría">
-            <select className={inputClass} value={draft.categoryId} onChange={(e) => set({ categoryId: e.target.value })}>
+          <div className="grid gap-6 sm:grid-cols-2">
+            <Input
+              label="Precio"
+              hint="En pesos, con impuesto incluido."
+              prefix="$"
+              inputMode="numeric"
+              value={draft.price}
+              onChange={(e) => set({ price: e.target.value })}
+              placeholder="28000"
+            />
+            <Select
+              label="Categoría"
+              value={draft.categoryId}
+              onChange={(e) => set({ categoryId: e.target.value })}
+            >
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
-            </select>
-          </Field>
-        </div>
+            </Select>
+          </div>
+        </Card>
 
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 font-semibold">Foto (opcional)</legend>
-          <div className="flex flex-wrap items-center gap-4">
+        <Card as="section" padding="lg" aria-labelledby="foto-titulo">
+          <h2 id="foto-titulo" className="font-semibold">
+            Foto <span className="font-normal text-ui-muted">(opcional)</span>
+          </h2>
+          <div className="mt-3 flex flex-wrap items-center gap-5">
             {photo ? (
               <Image
                 src={photo}
@@ -157,15 +191,23 @@ export function ProductForm({
                 width={128}
                 height={128}
                 unoptimized
-                className="size-32 rounded-lg border-2 border-p-border object-cover"
+                className="size-32 rounded-ui-lg border border-ui-border object-cover"
               />
             ) : (
-              <div className="flex size-32 items-center justify-center rounded-lg border-2 border-dashed border-p-border text-center text-sm text-p-muted">
-                Sin foto
+              <div
+                aria-hidden
+                className="grid size-32 place-items-center rounded-ui-lg border border-dashed border-ui-field bg-ui-subtle text-ui-muted"
+              >
+                <PhotoIcon width={28} height={28} />
               </div>
             )}
-            <div className="flex flex-col gap-2">
-              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border-2 border-p-action px-4 font-semibold">
+            <div className="flex flex-col items-start gap-2">
+              <label
+                className={buttonClasses({
+                  variant: "secondary",
+                  className: "cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-ui-text",
+                })}
+              >
                 {uploading ? "Subiendo…" : photo ? "Cambiar foto" : "Subir foto"}
                 <input
                   type="file"
@@ -179,196 +221,207 @@ export function ProductForm({
                 />
               </label>
               {photo && (
-                <Button variant="ghost" onClick={() => set({ imageKey: null })}>
+                <Button variant="ghost" className="text-ui-muted" onClick={() => set({ imageKey: null })}>
                   Quitar foto
                 </Button>
               )}
-              <span className="text-sm text-p-muted">JPG, PNG o WebP de hasta 5 MB.</span>
+              <span className="text-sm text-ui-muted">JPG, PNG o WebP de hasta 5 MB.</span>
             </div>
           </div>
-          {photoError && <Notice tone="error">{photoError}</Notice>}
-        </fieldset>
+          {photoError && <Notice tone="error" title={photoError} className="mt-4" />}
+        </Card>
 
-        <div className="flex flex-col gap-3">
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
-            <input
-              type="checkbox"
-              checked={draft.isAvailable}
-              onChange={(e) => set({ isAvailable: e.target.checked })}
-              className="size-6"
-            />
-            <span>
-              <span className="font-semibold">Disponible</span>{" "}
-              <span className="text-p-muted">(desmárcalo si se agotó)</span>
-            </span>
-          </label>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
-            <input
-              type="checkbox"
-              checked={draft.isAgeRestricted}
-              onChange={(e) => set({ isAgeRestricted: e.target.checked })}
-              className="size-6"
-            />
-            <span>
-              <span className="font-semibold">Solo para mayores de 18</span>{" "}
-              <span className="text-p-muted">(la caja verá &quot;Verificar edad&quot;)</span>
-            </span>
-          </label>
-          <label className="flex min-h-11 cursor-pointer items-center gap-3">
-            <input
-              type="checkbox"
-              checked={draft.ownTax}
-              onChange={(e) => set({ ownTax: e.target.checked })}
-              className="size-6"
-            />
-            <span className="font-semibold">Este producto tiene un impuesto distinto al del local</span>
-          </label>
+        <Card as="section" padding="lg" className="flex flex-col gap-6" aria-label="Disponibilidad y reglas">
+          <Switch
+            label="Disponible"
+            description="Apágalo si se agotó. Tus clientes lo verán como agotado."
+            checked={draft.isAvailable}
+            onChange={(v) => set({ isAvailable: v })}
+          />
+          <Switch
+            label="Solo para mayores de 18"
+            description="La caja verá “Verificar edad” en el pedido."
+            checked={draft.isAgeRestricted}
+            onChange={(v) => set({ isAgeRestricted: v })}
+          />
+          <Switch
+            label="Impuesto distinto al del local"
+            description="Actívalo solo si este producto lleva otro impuesto."
+            checked={draft.ownTax}
+            onChange={(v) => set({ ownTax: v })}
+          />
           {draft.ownTax && (
-            <Field label="Impuesto de este producto (%)" hint="Ejemplo: 19 para IVA, 0 si está exento.">
-              <input
-                className={`${inputClass} max-w-40`}
-                inputMode="decimal"
-                value={draft.tax}
-                onChange={(e) => set({ tax: e.target.value })}
-              />
-            </Field>
+            <Input
+              className="max-w-48"
+              label="Impuesto de este producto"
+              hint="Ejemplo: 19 para IVA, 0 si está exento."
+              suffix="%"
+              inputMode="decimal"
+              value={draft.tax}
+              onChange={(e) => set({ tax: e.target.value })}
+            />
           )}
-        </div>
+        </Card>
 
-        <fieldset className="flex flex-col gap-3">
-          <legend className="text-lg font-bold">Opciones para elegir</legend>
-          <p className="text-sm text-p-muted">
-            Por ejemplo &quot;Tamaño&quot; (Personal, Familiar) o &quot;Adiciones&quot; (Queso extra +$4.000).
-          </p>
+        <Card as="section" padding="lg" className="flex flex-col gap-5" aria-labelledby="opciones-titulo">
+          <div>
+            <h2 id="opciones-titulo" className="font-ui-title text-xl font-bold">
+              Opciones para elegir
+            </h2>
+            <p className="mt-1 text-ui-muted">
+              Por ejemplo “Tamaño” (Personal, Familiar) o “Adiciones” (Queso extra +$4.000).
+            </p>
+          </div>
+
           {draft.groups.map((g, gi) => (
-            <div key={g.key} className="flex flex-col gap-3 rounded-lg border-2 border-p-border p-3">
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="min-w-48 flex-1">
-                  <Field label="Nombre del grupo">
-                    <input
-                      className={inputClass}
-                      value={g.name}
-                      onChange={(e) => setGroup(g.key, { name: e.target.value })}
-                      placeholder="Ejemplo: Tamaño"
-                      maxLength={60}
-                    />
-                  </Field>
-                </div>
-                <div className="w-28">
-                  <Field label="Mínimo">
-                    <input
-                      className={inputClass}
-                      inputMode="numeric"
-                      value={g.min}
-                      onChange={(e) => setGroup(g.key, { min: e.target.value })}
-                    />
-                  </Field>
-                </div>
-                <div className="w-28">
-                  <Field label="Máximo">
-                    <input
-                      className={inputClass}
-                      inputMode="numeric"
-                      value={g.max}
-                      onChange={(e) => setGroup(g.key, { max: e.target.value })}
-                    />
-                  </Field>
-                </div>
+            <fieldset
+              key={g.key}
+              className="flex flex-col gap-4 rounded-ui-lg border border-ui-border bg-ui-bg p-4"
+            >
+              <legend className="sr-only">Grupo {g.name || gi + 1}</legend>
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-[1fr_7rem_7rem]">
+                <Input
+                  className="col-span-2 sm:col-span-1"
+                  label="Nombre del grupo"
+                  value={g.name}
+                  onChange={(e) => setGroup(g.key, { name: e.target.value })}
+                  placeholder="Ejemplo: Tamaño"
+                  maxLength={60}
+                />
+                <Input
+                  label="Mínimo"
+                  inputMode="numeric"
+                  value={g.min}
+                  onChange={(e) => setGroup(g.key, { min: e.target.value })}
+                />
+                <Input
+                  label="Máximo"
+                  inputMode="numeric"
+                  value={g.max}
+                  onChange={(e) => setGroup(g.key, { max: e.target.value })}
+                />
               </div>
-              <p className="text-sm text-p-muted">
+              <p className="-mt-2 text-sm text-ui-muted">
                 Mínimo 0 = opcional. Mínimo 1 y máximo 1 = el cliente debe elegir una.
               </p>
-              <ul className="flex flex-col gap-2">
-                {g.modifiers.map((m) => (
-                  <li key={m.key} className="flex flex-wrap items-center gap-2">
-                    <input
-                      aria-label="Nombre de la opción"
-                      className={`${inputClass} min-w-40 flex-1`}
-                      value={m.name}
-                      onChange={(e) =>
-                        setGroup(g.key, {
-                          modifiers: g.modifiers.map((x) => (x.key === m.key ? { ...x, name: e.target.value } : x)),
-                        })
-                      }
-                      placeholder="Opción"
-                      maxLength={60}
-                    />
-                    <span className="flex items-center gap-1">
-                      <span aria-hidden="true">+$</span>
-                      <input
-                        aria-label="Precio extra en pesos"
-                        className={`${inputClass} w-28`}
-                        inputMode="numeric"
-                        value={m.price}
-                        onChange={(e) =>
-                          setGroup(g.key, {
-                            modifiers: g.modifiers.map((x) => (x.key === m.key ? { ...x, price: e.target.value } : x)),
-                          })
-                        }
-                      />
-                    </span>
-                    <label className="flex min-h-11 items-center gap-1 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={m.isAvailable}
-                        onChange={(e) =>
-                          setGroup(g.key, {
-                            modifiers: g.modifiers.map((x) =>
-                              x.key === m.key ? { ...x, isAvailable: e.target.checked } : x,
-                            ),
-                          })
-                        }
-                        className="size-5"
-                      />
-                      Disponible
-                    </label>
-                    <Button
-                      variant="ghost"
-                      aria-label={`Quitar la opción ${m.name}`}
-                      onClick={() => setGroup(g.key, { modifiers: g.modifiers.filter((x) => x.key !== m.key) })}
+
+              {g.modifiers.length > 0 && (
+                <ul className="flex flex-col gap-3 sm:gap-2">
+                  {g.modifiers.map((m) => (
+                    <li
+                      key={m.key}
+                      className="flex flex-wrap items-center gap-2 border-b border-ui-border pb-3 last:border-0 sm:border-0 sm:pb-0"
                     >
-                      Quitar
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex flex-wrap gap-2">
+                      <input
+                        aria-label="Nombre de la opción"
+                        className={cx(bareInput, "min-w-0 flex-1 basis-32")}
+                        value={m.name}
+                        onChange={(e) => updateModifier(g, m.key, { name: e.target.value })}
+                        placeholder="Opción"
+                        maxLength={60}
+                      />
+                      <span className="relative w-28 shrink-0">
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-ui-muted"
+                        >
+                          +$
+                        </span>
+                        <input
+                          aria-label="Precio extra en pesos"
+                          className={cx(bareInput, "pl-9")}
+                          inputMode="numeric"
+                          value={m.price}
+                          onChange={(e) => updateModifier(g, m.key, { price: e.target.value })}
+                        />
+                      </span>
+                      <span className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
+                        <RowSwitch
+                          label={`${m.name || "Opción"} disponible`}
+                          checked={m.isAvailable}
+                          onChange={(v) => updateModifier(g, m.key, { isAvailable: v })}
+                          stateLabels={["Disponible", "Agotada"]}
+                        />
+                        <Button
+                          variant="ghost"
+                          className="text-ui-muted"
+                          aria-label={`Quitar la opción ${m.name}`}
+                          onClick={() =>
+                            setGroup(g.key, {
+                              modifiers: g.modifiers.filter((x) => x.key !== m.key),
+                            })
+                          }
+                        >
+                          Quitar
+                        </Button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1">
                 <Button
+                  variant="secondary"
+                  className="mr-auto"
                   onClick={() =>
                     setGroup(g.key, {
-                      modifiers: [...g.modifiers, { key: draftKey(), name: "", price: "0", isAvailable: true }],
+                      modifiers: [
+                        ...g.modifiers,
+                        {
+                          key: draftKey(),
+                          name: "",
+                          price: "0",
+                          isAvailable: true,
+                        },
+                      ],
                     })
                   }
                 >
-                  + Agregar opción
+                  <PlusIcon />
+                  Agregar opción
                 </Button>
                 <Button
+                  variant="ghost"
+                  className="w-11 shrink-0 px-0!"
                   aria-label="Subir grupo"
                   disabled={gi === 0}
                   onClick={() => set({ groups: moveItem(draft.groups, gi, -1) })}
                 >
-                  ↑
+                  <UpIcon />
                 </Button>
                 <Button
+                  variant="ghost"
+                  className="w-11 shrink-0 px-0!"
                   aria-label="Bajar grupo"
                   disabled={gi === draft.groups.length - 1}
                   onClick={() => set({ groups: moveItem(draft.groups, gi, 1) })}
                 >
-                  ↓
+                  <DownIcon />
                 </Button>
-                <Button variant="danger" onClick={() => set({ groups: draft.groups.filter((x) => x.key !== g.key) })}>
+                <Button
+                  variant="ghost"
+                  className="text-ui-muted"
+                  onClick={() => set({ groups: draft.groups.filter((x) => x.key !== g.key) })}
+                >
                   Quitar grupo
                 </Button>
               </div>
-            </div>
+            </fieldset>
           ))}
-          <Button className="self-start" onClick={() => set({ groups: [...draft.groups, emptyGroup()] })}>
-            + Agregar grupo de opciones
+
+          <Button
+            variant="secondary"
+            className="self-start"
+            onClick={() => set({ groups: [...draft.groups, emptyGroup()] })}
+          >
+            <PlusIcon />
+            Agregar grupo de opciones
           </Button>
-        </fieldset>
+        </Card>
 
         {errors.length > 0 && (
-          <Notice tone="error">
+          <Notice tone="error" title="Revisa esto antes de guardar">
             <ul className="list-disc pl-5">
               {errors.map((e) => (
                 <li key={e}>{e}</li>
@@ -377,15 +430,15 @@ export function ProductForm({
           </Notice>
         )}
 
-        <div className="flex flex-wrap gap-3">
-          <Button type="submit" variant="primary" disabled={busy || uploading} className="min-h-12 text-lg">
-            {busy ? "Guardando…" : product ? "Guardar cambios" : "Crear producto"}
-          </Button>
-          <Button onClick={onCancel} disabled={busy}>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row">
+          <Button size="lg" variant="ghost" onClick={onCancel} disabled={busy}>
             Volver sin guardar
+          </Button>
+          <Button type="submit" size="lg" loading={busy} disabled={uploading} className="sm:order-first">
+            {busy ? "Guardando…" : product ? "Guardar cambios" : "Crear producto"}
           </Button>
         </div>
       </form>
-    </Card>
+    </div>
   );
 }

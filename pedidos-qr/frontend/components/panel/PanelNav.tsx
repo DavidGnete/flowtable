@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
+import { Badge, cx } from "@/components/ui";
+import { BackIcon } from "@/components/ui/icons";
 import { getStore } from "@/lib/panel/api";
 import { STORE_CHANGED } from "@/lib/panel/events";
 import { useResource } from "@/lib/panel/use-resource";
@@ -25,6 +27,14 @@ export function PanelNav({ slug }: { slug: string }) {
   const store = useResource(`nav:${slug}`, () => getStore(slug));
   const links = panelLinks(slug);
   const { reload } = store;
+  const navRef = useRef<HTMLUListElement>(null);
+
+  // En celular las pestañas se desplazan de lado: deja visible la actual.
+  useEffect(() => {
+    navRef.current
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname]);
 
   // Inicio y Ajustes avisan cuando cambian el nombre o abren/cierran el local.
   useEffect(() => {
@@ -33,35 +43,42 @@ export function PanelNav({ slug }: { slug: string }) {
   }, [reload]);
 
   return (
-    <header className="border-b-2 border-p-border bg-p-surface print:hidden">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">
-        <Link href="/panel" className="min-h-11 content-center text-sm text-p-muted underline">
-          Mis locales
-        </Link>
-        <span className="font-bold">{store.data?.name ?? " "}</span>
-        {store.data && (
-          <span
-            className={`rounded-full border-2 px-2 text-sm font-semibold ${
-              store.data.isOpen ? "border-p-ready text-p-ready" : "border-p-alert text-p-alert"
-            }`}
+    <header className="border-b border-ui-border bg-ui-surface print:hidden">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 pt-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-1">
+          <Link
+            href="/panel"
+            className="-ml-2 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-ui px-2 text-sm font-semibold text-ui-muted hover:text-ui-text"
           >
-            {store.data.isOpen ? "Abierto" : "Cerrado"}
+            <BackIcon width={16} height={16} />
+            Mis locales
+          </Link>
+          <span aria-hidden className="text-ui-border">
+            /
           </span>
+          <span className="truncate px-1 font-ui-title text-lg font-bold">{store.data?.name ?? " "}</span>
+        </div>
+        {store.data && (
+          <Badge tone={store.data.isOpen ? "ready" : "neutral"} className="shrink-0">
+            {store.data.isOpen ? "Abierto" : "Cerrado"}
+          </Badge>
         )}
       </div>
-      <nav aria-label="Secciones del panel" className="mx-auto max-w-6xl overflow-x-auto px-2">
-        <ul className="flex gap-1">
+      <nav aria-label="Secciones del panel" className="mx-auto max-w-6xl px-2 sm:px-4">
+        <ul ref={navRef} className="-mb-px flex gap-1 overflow-x-auto">
           {links.map((l) => {
-            const active =
-              l.href === `/panel/${slug}` ? pathname === l.href : pathname.startsWith(l.href);
+            const active = l.href === `/panel/${slug}` ? pathname === l.href : pathname.startsWith(l.href);
             return (
               <li key={l.href}>
                 <Link
                   href={l.href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex min-h-11 items-center px-3 font-semibold whitespace-nowrap ${
-                    active ? "border-b-4 border-p-action" : "border-b-4 border-transparent text-p-muted"
-                  }`}
+                  className={cx(
+                    "flex min-h-12 items-center border-b-2 px-3 font-semibold whitespace-nowrap transition-colors",
+                    active
+                      ? "border-ui-accent text-ui-text"
+                      : "border-transparent text-ui-muted hover:text-ui-text",
+                  )}
                 >
                   {l.label}
                 </Link>

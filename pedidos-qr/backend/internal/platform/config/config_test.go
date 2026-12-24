@@ -45,3 +45,53 @@ func TestLogValueHidesDatabaseURL(t *testing.T) {
 		t.Fatal("LogValue expone la URL de la base")
 	}
 }
+
+func TestPanelDevModeOnlyInDevelopment(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://app_api:secreto-ficticio@localhost/pedidos")
+	t.Setenv("PANEL_DEV_MODE", "true")
+
+	t.Setenv("APP_ENV", "development")
+	cfg, err := Load()
+	if err != nil || !cfg.PanelDevMode {
+		t.Fatalf("en desarrollo debe activarse: %+v, %v", cfg, err)
+	}
+
+	t.Setenv("APP_ENV", "production")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "PANEL_DEV_MODE") {
+		t.Fatalf("en producción debe negarse a arrancar, error = %v", err)
+	}
+}
+
+func TestPublicBaseURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://app_api:secreto-ficticio@localhost/pedidos")
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("PANEL_DEV_MODE", "")
+
+	t.Setenv("PUBLIC_BASE_URL", "http://192.168.1.20:3000/")
+	cfg, err := Load()
+	if err != nil || cfg.PublicBaseURL != "http://192.168.1.20:3000" {
+		t.Fatalf("PublicBaseURL = %q, %v", cfg.PublicBaseURL, err)
+	}
+
+	t.Setenv("PUBLIC_BASE_URL", "localhost:3000")
+	if _, err := Load(); err == nil {
+		t.Fatal("una URL sin esquema debe dar error")
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://app_api:secreto-ficticio@localhost/pedidos")
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("PUBLIC_BASE_URL", "")
+
+	t.Setenv("TRUSTED_PROXIES", "172.16.0.0/12, 10.0.0.1/32")
+	cfg, err := Load()
+	if err != nil || len(cfg.TrustedProxies) != 2 {
+		t.Fatalf("TrustedProxies = %v, %v", cfg.TrustedProxies, err)
+	}
+
+	t.Setenv("TRUSTED_PROXIES", "cualquiera")
+	if _, err := Load(); err == nil {
+		t.Fatal("una red inválida debe dar error")
+	}
+}

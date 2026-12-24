@@ -47,11 +47,18 @@ services:
       APP_ENV: development
       LOG_LEVEL: ${LOG_LEVEL:-debug}
       HTTP_ADDR: ":8080"
+      # Panel sin login: solo desarrollo (la API no arranca con esto en producción).
+      PANEL_DEV_MODE: ${PANEL_DEV_MODE:-true}
+      MEDIA_DIR: /data/media
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      # El contenedor web (Next) reenvía /api: solo de esa red se cree X-Forwarded-For.
+      TRUSTED_PROXIES: 172.16.0.0/12
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
       - gomod:/go/pkg/mod
       - gobuild:/root/.cache/go-build
+      - media:/data/media
     depends_on:
       migrate: { condition: service_completed_successfully }
     develop:
@@ -88,5 +95,6 @@ services:
 
 volumes:
   pgdata:
+  media:
   gomod:
   gobuild:

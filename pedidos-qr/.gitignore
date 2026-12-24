@@ -8,6 +8,8 @@
 *.test
 *.out
 coverage.*
+# Fotos subidas al correr la API fuera de Docker (MEDIA_DIR=media)
+/backend/media/
 
 # Node / Next.js
 node_modules/

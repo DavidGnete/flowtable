@@ -22,10 +22,12 @@ else
 RACE ?= -race
 endif
 
-.PHONY: dev down db migrate migrate-test test test-go test-web lint lint-go lint-web sqlc sqlc-check seed web-install check-env
+.PHONY: dev down db migrate migrate-test test test-go test-web lint lint-go lint-web sqlc sqlc-check seed web-install smoke check-env
 
+# .env.dev guarda la URL base de los QR (IP de tu red si WEB_BIND=0.0.0.0).
 dev: check-env
-	docker compose up --build --watch
+	cd backend && go run ./cmd/seed baseurl > ../.env.dev
+	docker compose --env-file .env --env-file .env.dev up --build --watch
 
 down:
 	docker compose down
@@ -69,6 +71,10 @@ sqlc-check:
 # make seed ARGS="empty"            crea un local sin productos
 seed: migrate
 	cd backend && go run ./cmd/seed $(ARGS)
+
+# make smoke: recorre el flujo completo contra la app en marcha (make dev).
+smoke:
+	cd backend && go run ./cmd/smoke -base http://localhost:3000
 
 # Sin regla para el archivo .env: así -include .env no intenta crearlo y
 # los comandos que no usan la base (lint, sqlc) funcionan sin él.

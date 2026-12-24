@@ -1,0 +1,145 @@
+/* Sistema visual (docs/SISTEMA-VISUAL.md). Solo agrega tokens y clases;
+   no cambia los --t-* ni los --p-* de tokens.css.
+
+   Las piezas de components/ui leen --ui-*. Cada ámbito dice de dónde salen:
+   - :root y .ui-panel   → del panel (--p-*), iguales para todos los locales.
+   - .ui-cliente         → del tema del local (--t-*), así cada negocio se ve
+                           como su marca.
+   Las asignaciones se repiten en cada ámbito a propósito: var() se resuelve
+   en el elemento que declara la variable, y el tema llega en el atributo
+   style del contenedor del cliente. */
+
+/* Tokens nuevos del panel con valores para la paleta actual. */
+:root {
+  --p-subtle: #f5f6f7; /* fondo de filas, campos de solo lectura, hover */
+  --p-border-strong: #878f97; /* borde de campos: 3:1 sobre blanco */
+}
+
+/* Panel con neutros cálidos: tinta, papel y un solo acento (la tinta).
+   Opt-in: el layout del panel pone class="ui-panel" en su contenedor.
+   Todo el texto cumple AA (≥4,5:1) sobre --p-background, --p-surface y
+   --p-subtle; los colores de estado no cambian. */
+.ui-panel {
+  --p-background: #f6f4f0;
+  --p-surface: #ffffff;
+  --p-subtle: #efece6;
+  --p-text: #1c1a17;
+  --p-muted: #5e5850;
+  --p-border: #e2ddd4;
+  --p-border-strong: #8a8378;
+  --p-action: #1c1a17;
+  --p-on-action: #ffffff;
+}
+
+:root,
+.ui-panel {
+  --ui-bg: var(--p-background);
+  --ui-surface: var(--p-surface);
+  --ui-subtle: var(--p-subtle);
+  --ui-text: var(--p-text);
+  --ui-muted: var(--p-muted);
+  --ui-border: var(--p-border);
+  --ui-field: var(--p-border-strong);
+  --ui-accent: var(--p-action);
+  --ui-on-accent: var(--p-on-action);
+  --ui-danger: var(--p-alert);
+  --ui-on-danger: #ffffff;
+  --ui-info: var(--p-new);
+  --ui-success: var(--p-ready);
+  --ui-radius: 10px;
+  --ui-radius-lg: 16px;
+  --ui-font-title: var(--font-archivo), system-ui, sans-serif;
+}
+
+.ui-cliente {
+  --ui-bg: var(--t-background);
+  --ui-surface: var(--t-surface);
+  --ui-subtle: color-mix(in srgb, var(--t-text) 6%, var(--t-surface));
+  --ui-text: var(--t-text);
+  --ui-muted: var(--t-muted);
+  --ui-border: var(--t-border);
+  /* muted cumple 4,5:1 sobre surface por validación del tema: sirve de borde de campo. */
+  --ui-field: var(--t-muted);
+  --ui-accent: var(--t-brand);
+  --ui-on-accent: var(--t-on-brand);
+  /* El cliente no impone rojo: el peligro se dice con texto e ícono. */
+  --ui-danger: var(--t-text);
+  --ui-on-danger: var(--t-surface);
+  --ui-info: var(--t-text);
+  --ui-success: var(--t-text);
+  --ui-radius: var(--t-radius);
+  --ui-radius-lg: calc(var(--t-radius) + 6px);
+  --ui-font-title: var(--t-font-title);
+}
+
+@theme inline {
+  --color-ui-bg: var(--ui-bg);
+  --color-ui-surface: var(--ui-surface);
+  --color-ui-subtle: var(--ui-subtle);
+  --color-ui-text: var(--ui-text);
+  --color-ui-muted: var(--ui-muted);
+  --color-ui-border: var(--ui-border);
+  --color-ui-field: var(--ui-field);
+  --color-ui-accent: var(--ui-accent);
+  --color-ui-on-accent: var(--ui-on-accent);
+  --color-ui-danger: var(--ui-danger);
+  --color-ui-on-danger: var(--ui-on-danger);
+  --color-ui-info: var(--ui-info);
+  --color-ui-success: var(--ui-success);
+  --color-p-subtle: var(--p-subtle);
+  --color-p-border-strong: var(--p-border-strong);
+
+  --radius-ui: var(--ui-radius);
+  --radius-ui-lg: var(--ui-radius-lg);
+  --font-ui-title: var(--ui-font-title);
+
+  /* Sombras mínimas: una para tarjetas, otra para lo que flota. */
+  --shadow-ui: 0 1px 2px rgb(28 26 23 / 0.06);
+  --shadow-ui-float: 0 8px 28px rgb(28 26 23 / 0.14);
+}
+
+/* Diálogo: hoja desde abajo en el celular, centrado desde 640 px. */
+dialog.ui-dialog {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 32rem;
+  max-height: 92dvh;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-lg) var(--ui-radius-lg) 0 0;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: 0 8px 28px rgb(28 26 23 / 0.14);
+}
+dialog.ui-dialog::backdrop {
+  background: rgb(20 18 16 / 0.45);
+}
+@media (min-width: 640px) {
+  dialog.ui-dialog {
+    margin: auto;
+    border-radius: var(--ui-radius-lg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.ui-dialog[open] {
+    animation: ui-rise 200ms ease-out;
+  }
+  @keyframes ui-rise {
+    from {
+      transform: translateY(24px);
+      opacity: 0;
+    }
+  }
+}
+
+/* Resalte de un pedido nuevo en la caja, hasta que alguien lo toque. */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-pulse {
+    animation: ui-pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes ui-pulse {
+    50% {
+      box-shadow: 0 0 0 6px color-mix(in srgb, var(--p-new) 25%, transparent);
+    }
+  }
+}

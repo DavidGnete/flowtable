@@ -351,16 +351,17 @@ type OrderEvent struct {
 }
 
 type OrderItem struct {
-	ID             uuid.UUID
-	StoreID        uuid.UUID
-	OrderID        uuid.UUID
-	ProductID      uuid.UUID
-	ProductName    string
-	UnitPriceCents int64
-	TaxRateBps     int32
-	Quantity       int32
-	Modifiers      []byte
-	Notes          string
+	ID              uuid.UUID
+	StoreID         uuid.UUID
+	OrderID         uuid.UUID
+	ProductID       uuid.UUID
+	ProductName     string
+	UnitPriceCents  int64
+	TaxRateBps      int32
+	Quantity        int32
+	Modifiers       []byte
+	Notes           string
+	IsAgeRestricted bool
 }
 
 type Payment struct {

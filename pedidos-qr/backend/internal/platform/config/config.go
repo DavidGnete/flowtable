@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -18,6 +20,17 @@ type Config struct {
 	DatabaseURL string
 	DBMaxConns  int32
 	LogLevel    slog.Level
+
+	// PanelDevMode abre el panel sin login, eligiendo el local con el
+	// encabezado X-Store-Slug. Solo se permite con Env = development.
+	PanelDevMode bool
+	// MediaDir es la carpeta donde se guardan las fotos que sube el dueño.
+	MediaDir string
+	// PublicBaseURL es la URL del frontend que va dentro de los QR.
+	PublicBaseURL string
+	// TrustedProxies son las redes de nuestros proxies (Next, balanceador).
+	// Solo desde ellas se cree X-Forwarded-For (httpx.RealIP).
+	TrustedProxies []netip.Prefix
 }
 
 // Load lee y valida las variables de entorno. Devuelve todos los errores juntos.
@@ -25,9 +38,11 @@ func Load() (Config, error) {
 	var errs []error
 
 	cfg := Config{
-		Env:         getenv("APP_ENV", "development"),
-		HTTPAddr:    getenv("HTTP_ADDR", ":8080"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
+		Env:           getenv("APP_ENV", "development"),
+		HTTPAddr:      getenv("HTTP_ADDR", ":8080"),
+		DatabaseURL:   os.Getenv("DATABASE_URL"),
+		MediaDir:      getenv("MEDIA_DIR", "media"),
+		PublicBaseURL: strings.TrimRight(getenv("PUBLIC_BASE_URL", "http://localhost:3000"), "/"),
 	}
 
 	if cfg.Env != "development" && cfg.Env != "production" {
@@ -47,6 +62,32 @@ func Load() (Config, error) {
 		errs = append(errs, fmt.Errorf("LOG_LEVEL inválido: %w", err))
 	}
 
+	devMode, err := strconv.ParseBool(getenv("PANEL_DEV_MODE", "false"))
+	if err != nil {
+		errs = append(errs, errors.New("PANEL_DEV_MODE debe ser true o false"))
+	}
+	cfg.PanelDevMode = devMode
+	// El panel sin login nunca puede quedar abierto en producción.
+	if cfg.PanelDevMode && cfg.Env != "development" {
+		errs = append(errs, errors.New("PANEL_DEV_MODE=true solo se permite con APP_ENV=development"))
+	}
+
+	if u, err := url.Parse(cfg.PublicBaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		errs = append(errs, fmt.Errorf("PUBLIC_BASE_URL debe ser una URL http(s) completa, no %q", cfg.PublicBaseURL))
+	}
+
+	for _, s := range strings.Split(os.Getenv("TRUSTED_PROXIES"), ",") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("TRUSTED_PROXIES: %q no es una red (p. ej. 172.16.0.0/12)", s))
+			continue
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, p.Masked())
+	}
+
 	return cfg, errors.Join(errs...)
 }
 
@@ -57,6 +98,10 @@ func (c Config) LogValue() slog.Value {
 		slog.String("http_addr", c.HTTPAddr),
 		slog.Int("db_max_conns", int(c.DBMaxConns)),
 		slog.String("log_level", c.LogLevel.String()),
+		slog.Bool("panel_dev_mode", c.PanelDevMode),
+		slog.String("media_dir", c.MediaDir),
+		slog.String("public_base_url", c.PublicBaseURL),
+		slog.Int("trusted_proxies", len(c.TrustedProxies)),
 	)
 }
 

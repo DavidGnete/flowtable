@@ -6,15 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	"pedidos-qr/backend/internal/media"
+	"pedidos-qr/backend/internal/order"
 	"pedidos-qr/backend/internal/platform/config"
 	"pedidos-qr/backend/internal/platform/db"
 	"pedidos-qr/backend/internal/platform/httpx"
+	"pedidos-qr/backend/internal/realtime"
 )
 
 func main() {
@@ -46,13 +50,34 @@ func run() error {
 		return err
 	}
 
+	if cfg.PanelDevMode {
+		log.Warn("panel sin login (PANEL_DEV_MODE): solo para desarrollo local")
+	}
+
+	mediaStore, err := media.NewStore(cfg.MediaDir)
+	if err != nil {
+		return err
+	}
+
+	// Tiempo real: una conexión LISTEN para toda la API.
+	hub := realtime.NewHub(cfg.DatabaseURL, log)
+	go hub.Run(ctx)
+
+	// Vence los pedidos de pago en caja que nadie pagó a tiempo.
+	order.StartExpiryWorker(ctx, pool, log)
+
+	d := deps{cfg: cfg, pool: pool, log: log, hub: hub, media: mediaStore}
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.NewRouter(log, pool, routes(pool, log)),
+		Addr: cfg.HTTPAddr,
+		// RealIP primero: los límites por IP ven al cliente, no al proxy.
+		Handler:           httpx.RealIP(cfg.TrustedProxies)(httpx.NewRouter(log, pool, routes(d))),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		IdleTimeout:       60 * time.Second,
-		// Sin WriteTimeout: cortaría las conexiones SSE de la fase 2.
+		// Sin WriteTimeout: cortaría las conexiones SSE.
+		// Al apagar, ctx se cancela y las conexiones SSE abiertas terminan
+		// solas; si no, Shutdown esperaría hasta su límite.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 
 	errCh := make(chan error, 1)

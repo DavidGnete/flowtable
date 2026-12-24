@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import type { CartView } from "@/lib/cart/cart";
 import { productCount } from "@/lib/copy";
 import { formatCOP } from "@/lib/money";
@@ -29,14 +31,27 @@ type SheetProps = {
   onClose: () => void;
   onQuantity: (id: string, q: number) => void;
   onRemove: (id: string) => void;
+  /** Productos que el servidor dijo que ya no están disponibles. */
+  unavailableIds: ReadonlySet<string>;
+  /** Formulario de checkout. */
+  children: ReactNode;
 };
 
-/** "Tu pedido": revisar y cambiar cantidades. El pago llega en la fase 2. */
-export function CartSheet({ open, view, onClose, onQuantity, onRemove }: SheetProps) {
+/** "Tu pedido": revisar y cambiar cantidades, y hacer el pedido (checkout). */
+export function CartSheet({
+  open,
+  view,
+  onClose,
+  onQuantity,
+  onRemove,
+  unavailableIds,
+  children,
+}: SheetProps) {
   return (
     <Sheet open={open} onClose={onClose} labelledBy="cart-title">
-      <div className="flex max-h-[92dvh] flex-col">
-        <div className="flex items-center justify-between border-b border-t-border p-4">
+      {/* Todo se desplaza junto (productos y checkout); el título queda fijo. */}
+      <div className="flex max-h-[92dvh] flex-col overflow-y-auto">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-t-border bg-t-surface p-4">
           <h2 id="cart-title" className="font-t-title text-2xl font-bold">
             Tu pedido
           </h2>
@@ -50,9 +65,12 @@ export function CartSheet({ open, view, onClose, onQuantity, onRemove }: SheetPr
           </button>
         </div>
 
-        <ul className="overflow-y-auto px-4">
+        <ul className="px-4">
           {view.lines.map((l) => (
             <li key={l.id} className="flex flex-col gap-2 border-b border-t-border py-4">
+              {unavailableIds.has(l.productId) && (
+                <p className="font-semibold">Ya no está disponible. Quítalo para poder pedir.</p>
+              )}
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-semibold">{l.name}</p>
@@ -96,11 +114,7 @@ export function CartSheet({ open, view, onClose, onQuantity, onRemove }: SheetPr
         </ul>
 
         <div className="flex flex-col gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="flex items-baseline justify-between text-lg font-bold">
-            <span>Total</span>
-            <span className="tabular-nums">{formatCOP(view.totalCents)}</span>
-          </div>
-          <p className="text-sm text-t-muted">Muy pronto podrás pagar tu pedido desde aquí.</p>
+          {children}
           <button
             type="button"
             onClick={onClose}

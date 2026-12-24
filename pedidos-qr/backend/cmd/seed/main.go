@@ -4,6 +4,7 @@
 //	make seed ARGS="close pizzeria"    cierra un local (estado "local cerrado")
 //	make seed ARGS="open pizzeria"     lo vuelve a abrir
 //	make seed ARGS="empty"             crea un local sin productos
+//	go run ./cmd/seed baseurl          imprime PUBLIC_BASE_URL=... (lo usa make dev)
 //
 // Se conecta con DATABASE_URL (rol app_api), igual que la API.
 package main
@@ -32,6 +33,13 @@ func main() {
 }
 
 func run(args []string) error {
+	// make dev guarda esta línea en .env.dev para que la API arme las URLs
+	// de los QR con la misma base que imprime el seed. No toca la base.
+	if len(args) > 0 && args[0] == "baseurl" {
+		fmt.Printf("PUBLIC_BASE_URL=%s\n", baseURL())
+		return nil
+	}
+
 	ctx := context.Background()
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {

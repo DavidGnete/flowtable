@@ -83,6 +83,8 @@ export function useCart(qrToken: string, catalog: PublicCatalog) {
   );
   const remove = useCallback((id: string) => save(key, removeLine(cleaned(view), id)), [key, view]);
   const dismissRemoved = useCallback(() => save(key, cleaned(view)), [key, view]);
+  /** Vacía el carrito (tras crear el pedido). */
+  const clear = useCallback(() => save(key, EMPTY_CART), [key]);
 
-  return { view, add, changeQuantity, remove, dismissRemoved };
+  return { view, add, changeQuantity, remove, dismissRemoved, clear };
 }

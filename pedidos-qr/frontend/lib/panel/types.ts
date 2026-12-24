@@ -1,0 +1,134 @@
+// Formas JSON de la API del panel (contracts.md, secciones 1 y 2).
+
+import type { Theme } from "@/lib/catalog/types";
+
+export type { Theme };
+
+export type BusinessType = "restaurant" | "bar" | "cafe" | "bakery" | "store" | "other";
+
+export type StoreSummary = { slug: string; name: string; businessType: string };
+
+export type Store = {
+  slug: string;
+  name: string;
+  businessType: string;
+  isOpen: boolean;
+  acceptsTips: boolean;
+  hasPreparation: boolean;
+  acceptsCounter: boolean;
+  defaultTaxBps: number;
+};
+
+export type StorePatch = Partial<Omit<Store, "slug" | "businessType">>;
+
+export type ThemeInput = {
+  preset: string;
+  brand?: string;
+  layout?: Theme["layout"];
+  font?: Theme["font"];
+  radius?: Theme["radius"];
+};
+
+export type AdminModifier = { id: string; name: string; priceCents: number; isAvailable: boolean };
+
+export type AdminGroup = {
+  id: string;
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  modifiers: AdminModifier[];
+};
+
+export type ProductInput = {
+  categoryId: string;
+  name: string;
+  description?: string;
+  priceCents: number;
+  imageKey?: string | null;
+  sku?: string | null;
+  taxRateBps?: number | null;
+  isAgeRestricted?: boolean;
+  isAvailable?: boolean;
+};
+
+export type AdminProduct = {
+  id: string;
+  categoryId: string;
+  name: string;
+  description?: string;
+  priceCents: number;
+  position: number;
+  imageKey: string | null;
+  sku?: string | null;
+  taxRateBps?: number | null;
+  isAvailable: boolean;
+  isAgeRestricted: boolean;
+  modifierGroups: AdminGroup[];
+};
+
+export type AdminCategory = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  position: number;
+  products: AdminProduct[];
+};
+
+export type GroupInput = {
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  modifiers: { name: string; priceCents: number; isAvailable?: boolean }[];
+};
+
+export type PointKind = "table" | "bar" | "counter" | "storefront";
+export type Fulfillment = "serve" | "pickup";
+
+export type Point = {
+  id: string;
+  label: string;
+  kind: PointKind;
+  fulfillment: Fulfillment;
+  isActive: boolean;
+  qrToken: string;
+  url: string;
+};
+
+export type OrderStatus =
+  | "awaiting_payment"
+  | "received"
+  | "preparing"
+  | "ready"
+  | "delivered"
+  | "cancelled"
+  | "expired";
+
+export type OrderItem = {
+  name: string;
+  quantity: number;
+  unitPriceCents: number;
+  totalCents: number;
+  modifiers: string[];
+  notes: string;
+};
+
+export type BoardOrder = {
+  id: string;
+  number: number;
+  status: OrderStatus;
+  pointLabel: string;
+  pointKind: string;
+  fulfillment: Fulfillment;
+  customerName: string;
+  paymentMethod: "counter" | "online";
+  paid: boolean;
+  latePayment: boolean;
+  verifyAge: boolean;
+  items: OrderItem[];
+  notes: string;
+  totalCents: number;
+  createdAt: string;
+  expiresAt: string;
+};
+
+export type Board = { orders: BoardOrder[]; hasPreparation: boolean; serverTime: string };

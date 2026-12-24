@@ -6,11 +6,14 @@ import { useMemo, useRef, useState } from "react";
 import { useCart } from "@/lib/cart/use-cart";
 import type { Product, PublicCatalog } from "@/lib/catalog/types";
 import { catalogTitle } from "@/lib/copy";
+import { newIdempotencyKey } from "@/lib/orders/checkout";
 import { safeLayout } from "@/lib/theme/style";
 import { useOnline } from "@/lib/use-online";
 
 import { CartBar, CartSheet } from "./Cart";
 import { CategoryNav, sectionId } from "./CategoryNav";
+import { Checkout } from "./Checkout";
+import { MyOrders } from "./MyOrders";
 import { ProductItem } from "./ProductItem";
 import { ProductSheet } from "./ProductSheet";
 
@@ -23,6 +26,16 @@ export function CatalogView({ qrToken, catalog }: Props) {
   const online = useOnline();
   const cart = useCart(qrToken, catalog);
   const [cartOpen, setCartOpen] = useState(false);
+  // Llave de idempotencia del checkout: nueva cada vez que se abre "Tu pedido".
+  const [checkoutKey, setCheckoutKey] = useState("");
+  // Productos que el servidor rechazó por agotados: se marcan, no se borran.
+  const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(new Set());
+  const hasUnavailable = cart.view.lines.some((l) => unavailable.has(l.productId));
+
+  function openCart() {
+    setCheckoutKey(newIdempotencyKey());
+    setCartOpen(true);
+  }
 
   // El producto abierto vive en la URL (?p=<id>): el botón "atrás" del
   // celular cierra la hoja. Se usa history.pushState, que Next.js sincroniza
@@ -81,6 +94,8 @@ export function CatalogView({ qrToken, catalog }: Props) {
         </p>
       )}
 
+      <MyOrders qrToken={qrToken} />
+
       {cart.view.removed.length > 0 && (
         <div role="status" className="mx-4 mb-4 rounded-t border border-t-border bg-t-surface p-4">
           <p>
@@ -137,14 +152,28 @@ export function CatalogView({ qrToken, catalog }: Props) {
         onClose={closeProduct}
         onAdd={cart.add}
       />
-      <CartBar view={cart.view} onOpen={() => setCartOpen(true)} />
+      <CartBar view={cart.view} onOpen={openCart} />
       <CartSheet
         open={cartOpen && cart.view.count > 0}
         view={cart.view}
         onClose={() => setCartOpen(false)}
         onQuantity={cart.changeQuantity}
         onRemove={cart.remove}
-      />
+        unavailableIds={unavailable}
+      >
+        <Checkout
+          qrToken={qrToken}
+          store={store}
+          view={cart.view}
+          openKey={checkoutKey}
+          hasUnavailable={hasUnavailable}
+          onUnavailable={(ids) => setUnavailable(new Set(ids))}
+          onCreated={() => {
+            cart.clear();
+            setUnavailable(new Set());
+          }}
+        />
+      </CartSheet>
     </div>
   );
 }

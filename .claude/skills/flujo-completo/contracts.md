@@ -1,0 +1,341 @@
+# Contratos de la fase 2
+
+Todas las rutas bajo `/api`. JSON en camelCase. Dinero en centavos (`...Cents`,
+entero). IDs como UUID en texto. Fechas en RFC 3339.
+Errores: `{"error": {"code": "...", "message": "...", "details": {}}}`.
+
+## 1. Panel del dueño (agente `owner-backend`)
+
+Todas requieren `X-Store-Slug` (salvo las de `/panel/stores`) y pasan por
+`auth.Panel`. Sin el encabezado o con un local inexistente: 401 `NO_STORE`.
+
+### Locales
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /panel/stores` | | `{"stores": [{"slug", "name", "businessType"}]}` (solo en modo desarrollo) |
+| `POST /panel/stores` | `{"name", "businessType"}` | 201 `{"slug"}` |
+| `GET /panel/store` | | `Store` |
+| `PATCH /panel/store` | campos de `Store` editables, todos opcionales | `Store` |
+
+`businessType`: `restaurant`, `bar`, `cafe`, `bakery`, `store`, `other`.
+Al crear, el tipo **solo** fija valores iniciales (regla 10):
+
+| Tipo | preset | layout | tarifa | propina | preparación |
+|---|---|---|---|---|---|
+| restaurant | horno | fotos | 800 | sí | sí |
+| bar | barra | carta | 800 | sí | sí |
+| cafe | grano | lista | 800 | sí | sí |
+| bakery | miga | lista | 800 | no | sí |
+| store | vitrina | fotos | 1900 | no | no |
+| other | vitrina | lista | 0 | no | no |
+
+El slug se genera del nombre (minúsculas, sin tildes, guiones) y se le añade
+un sufijo si ya existe. El local nuevo arranca **cerrado**, con un punto QR
+"Local" (`storefront`, `pickup`).
+
+```ts
+type Store = {
+  slug: string; name: string; businessType: string;
+  isOpen: boolean; acceptsTips: boolean; hasPreparation: boolean;
+  acceptsCounter: boolean; defaultTaxBps: number; // 0..10000
+}
+```
+
+### Tema
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /panel/theme` | | `Theme` resuelto (mismo tipo que el catálogo público) |
+| `PUT /panel/theme` | `{"preset", "brand"?, "layout"?, "font"?, "radius"?}` | `Theme` |
+
+Valida con `internal/tenant/theme`. Si un par de colores no llega a 4,5:1,
+responde 422 `THEME_CONTRAST` con `details.pairs` (lista de pares que fallan).
+
+### Catálogo
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /panel/catalog` | | `{"categories": [AdminCategory]}` con productos, grupos y opciones, **incluidas** categorías inactivas y productos agotados; sin archivados |
+| `POST /panel/categories` | `{"name"}` | 201 `AdminCategory` (al final) |
+| `PATCH /panel/categories/{id}` | `{"name"?, "isActive"?}` | `AdminCategory` |
+| `DELETE /panel/categories/{id}` | | 204; 409 `CATEGORY_NOT_EMPTY` si tiene productos sin archivar |
+| `POST /panel/categories/reorder` | `{"ids": [...]}` | 204 |
+| `POST /panel/products` | `ProductInput` | 201 `AdminProduct` |
+| `PATCH /panel/products/{id}` | `ProductInput` parcial | `AdminProduct` |
+| `DELETE /panel/products/{id}` | | 204 (archiva; nunca borra: los pedidos lo referencian) |
+| `PATCH /panel/products/{id}/availability` | `{"isAvailable"}` | `AdminProduct` |
+| `PUT /panel/products/{id}/modifier-groups` | `{"groups": [GroupInput]}` | `AdminProduct` (reemplaza todos los grupos y opciones del producto) |
+| `POST /panel/products/reorder` | `{"categoryId", "ids": [...]}` | 204 |
+
+```ts
+type ProductInput = {
+  categoryId: string; name: string; description?: string;
+  priceCents: number;            // >= 0
+  imageKey?: string | null;      // de POST /panel/images
+  sku?: string | null; taxRateBps?: number | null; // null = la del local
+  isAgeRestricted?: boolean; isAvailable?: boolean;
+}
+type GroupInput = {
+  name: string; minSelect: number; maxSelect: number; // 0 <= min <= max, max >= 1
+  modifiers: { name: string; priceCents: number; isAvailable?: boolean }[];
+}
+type AdminProduct = ProductInput & { id: string; position: number;
+  imageKey: string | null; isAvailable: boolean; isAgeRestricted: boolean;
+  modifierGroups: { id: string; name: string; minSelect: number; maxSelect: number;
+    modifiers: { id: string; name: string; priceCents: number; isAvailable: boolean }[] }[] }
+type AdminCategory = { id: string; name: string; isActive: boolean; position: number;
+  products: AdminProduct[] }
+```
+
+### Imágenes
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `POST /panel/images` | multipart, campo `file` | 201 `{"imageKey"}` |
+| `GET /public/images/{key...}` | | la imagen, `Cache-Control: public, max-age=31536000, immutable` |
+
+- Máximo 5 MB. Se valida el **tipo real** (bytes, no la extensión): JPEG, PNG o WebP.
+- Se **recodifica** a JPEG de máximo 1200 px de lado (quita metadatos y
+  cualquier contenido escondido). Si no se puede decodificar: 422 `INVALID_IMAGE`.
+- `imageKey`: `stores/<storeID>/<uuid>.jpg`. Se guarda en `MEDIA_DIR`
+  (volumen de Docker). El GET valida la llave con la misma regla que
+  `frontend/lib/images.ts` y nunca sale de `MEDIA_DIR`.
+- Frontend: `NEXT_PUBLIC_IMAGE_BASE_URL` sigue en `/images` para `demo/...`;
+  las llaves `stores/...` se sirven desde `/api/public/images/`.
+  `lib/images.ts` decide la base según el prefijo.
+
+### Puntos QR
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /panel/service-points` | | `{"points": [Point]}` (activos e inactivos) |
+| `POST /panel/service-points` | `{"label", "kind", "fulfillment"}` o `{"prefix": "Mesa", "from": 1, "to": 10, "kind", "fulfillment"}` | 201 `{"points": [Point]}` |
+| `PATCH /panel/service-points/{id}` | `{"label"?, "isActive"?}` | `Point` |
+| `POST /panel/service-points/{id}/regenerate` | | `Point` con token nuevo (el QR viejo deja de servir) |
+| `GET /panel/service-points/{id}/qr.png` | | PNG del QR (512 px) con la URL pública |
+
+```ts
+type Point = { id: string; label: string; kind: "table"|"bar"|"counter"|"storefront";
+  fulfillment: "serve"|"pickup"; isActive: boolean; qrToken: string; url: string }
+```
+`url` = `PUBLIC_BASE_URL` + `/m/` + token (si no está configurada,
+`http://localhost:3000`). Etiquetas únicas por local: 409 `LABEL_TAKEN`.
+
+## 2. Pedidos (agente `orders-backend`)
+
+### `POST /public/orders`
+
+Encabezado obligatorio `Idempotency-Key: <uuid>` (si falta o no es UUID: 400
+`IDEMPOTENCY_KEY_REQUIRED`). El cuerpo rechaza campos desconocidos.
+
+```json
+{
+  "qrToken": "…22 chars…",
+  "customerName": "Ana",
+  "paymentMethod": "counter",
+  "tip": { "kind": "none" | "percent" | "amount", "percent": 10, "amountCents": 300000 },
+  "notes": "",
+  "items": [{ "productId": "…", "modifierIds": ["…"], "quantity": 2, "notes": "" }]
+}
+```
+
+- 201 la primera vez, 200 si la llave ya existía (mismo cuerpo de respuesta):
+  `{"trackingToken", "number", "status", "totalCents"}`.
+- `customerName`: 1 a 40 caracteres, obligatorio. Notas: hasta 140.
+- 1 a 50 ítems; cantidad 1 a 50.
+- `tip.percent`: 5, 10 o 15. `tip.amountCents`: múltiplo de 100, entre 0 y el subtotal.
+- Errores:
+
+| Código | HTTP | Cuándo |
+|---|---|---|
+| `QR_NOT_FOUND` | 404 | token inválido |
+| `STORE_CLOSED` | 409 | local cerrado |
+| `PAYMENT_METHOD_UNAVAILABLE` | 422 | `online` (llega en la fase 3) o el local no acepta caja |
+| `PRODUCT_UNAVAILABLE` | 409 | `details.productIds`: los agotados, archivados o inexistentes |
+| `INVALID_ITEMS` | 422 | opciones que no son del producto, agotadas, o fuera de mínimo/máximo |
+| `TIPS_DISABLED` | 422 | propina en un local sin propina |
+| `INVALID_REQUEST` | 400 | JSON mal formado o campos desconocidos |
+| `RATE_LIMITED` | 429 | más de 10 pedidos por minuto por IP o por punto QR |
+
+### Totales (una sola implementación, `internal/order/pricing.go`)
+
+```
+unitario  = precio + suma(opciones)
+línea     = unitario × cantidad                    (impuesto incluido)
+tarifa    = la del producto, o la del local
+base      = redondeoPeso(línea × 10000 / (10000 + tarifa))
+imp_línea = línea − base
+subtotal  = Σ línea      impuesto = Σ imp_línea
+propina   = redondeoPeso(subtotal × % / 100) o el valor fijo
+total     = subtotal + propina
+redondeoPeso(n/d) = el múltiplo de 100 centavos más cercano, mitades hacia arriba
+```
+Ejemplo obligatorio en pruebas: línea de 5.400.000 al 8 % → impuesto 400.000.
+
+### Seguimiento del cliente
+
+`GET /public/orders/{trackingToken}` (resuelve con `tenant.ResolveTracking`):
+
+```ts
+type Tracking = {
+  store: { name: string; hasPreparation: boolean };
+  theme: Theme;                    // el mismo del catálogo
+  qrToken: string | null;          // para volver al catálogo; null si el punto ya no existe
+  number: number;
+  status: "awaiting_payment"|"received"|"preparing"|"ready"|"delivered"|"cancelled"|"expired";
+  paymentMethod: "counter"|"online";
+  latePayment: boolean;
+  point: { label: string; kind: string; fulfillment: "serve"|"pickup"; showLabel: boolean };
+  customerName: string;
+  items: { name: string; quantity: number; unitPriceCents: number; totalCents: number;
+           modifiers: string[]; notes: string }[];
+  subtotalCents: number; taxCents: number; tipCents: number; totalCents: number;
+  createdAt: string; expiresAt: string;
+}
+```
+404 `ORDER_NOT_FOUND` si el token no existe.
+
+### Tablero de caja
+
+`GET /panel/orders` → `{"orders": [BoardOrder], "hasPreparation": bool, "serverTime": string}`.
+Incluye: `awaiting_payment` de pago en caja sin vencer, `received`, `preparing`,
+`ready`, y los `delivered` de las últimas 3 horas. Los pedidos en línea sin
+pagar **no** se muestran (regla de PRODUCTO.md). Orden: más antiguo primero.
+
+```ts
+type BoardOrder = {
+  id: string; number: number; status: Tracking["status"];
+  pointLabel: string; pointKind: string; fulfillment: "serve"|"pickup";
+  customerName: string; paymentMethod: "counter"|"online";
+  paid: boolean; latePayment: boolean; verifyAge: boolean;
+  items: Tracking["items"]; notes: string; totalCents: number;
+  createdAt: string; expiresAt: string;
+}
+```
+
+### Acciones de caja
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `POST /panel/orders/{id}/confirm-cash` | | `BoardOrder` |
+| `POST /panel/orders/{id}/transition` | `{"to", "reason"?}` | `BoardOrder` |
+
+- `confirm-cash`: solo pedidos `counter` en `awaiting_payment` o `expired`.
+  Crea un pago `approved` (referencia `counter-<orderId>`, `account_id NULL`,
+  `confirmed_by NULL` mientras no hay login) y aplica el evento de pago
+  aprobado. Desde `expired` marca `latePayment`. Repetirlo: 409 `ALREADY_PAID`.
+- Transiciones inválidas: 409 `INVALID_TRANSITION` con `details.from` y `details.to`.
+- Cancelar `received`, `preparing` o `ready` exige `reason` (422 `REASON_REQUIRED`).
+
+### Máquina de estados
+
+| Desde | Evento o destino | Hacia | Condición |
+|---|---|---|---|
+| awaiting_payment | pago aprobado | received | |
+| awaiting_payment | vencer (sistema) | expired | `expires_at < now()` |
+| awaiting_payment | cancelled | cancelled | |
+| expired | pago aprobado | received | marca `late_payment` |
+| received | preparing | preparing | `has_preparation` |
+| received | delivered | delivered | **sin** `has_preparation` |
+| preparing | ready | ready | |
+| ready | delivered | delivered | |
+| received, preparing, ready | cancelled | cancelled | con motivo |
+| cancelled | pago aprobado | cancelled | registra el pago, no cambia estado (fase 3 alerta) |
+
+Cada transición, en **una** transacción: `SELECT … FOR UPDATE`, `UPDATE`,
+`INSERT order_events`, y
+`SELECT pg_notify('orders', json_build_object('store_id', …, 'order_id', …)::text)`.
+
+Vencimiento: tarea cada 30 s con `stores_with_expired_orders()` y, por local,
+`FOR UPDATE SKIP LOCKED`. `order.StartExpiryWorker(ctx, pool, log)`.
+
+## 3. Tiempo real (agente `realtime`)
+
+Canal de PostgreSQL: `orders`. Carga útil: `{"store_id": "<uuid>", "order_id": "<uuid>"}`.
+
+```go
+// internal/realtime
+type Event struct { Kind string; OrderID uuid.UUID } // Kind: "order" | "resync"
+func NewHub(databaseURL string, log *slog.Logger) *Hub
+func (h *Hub) Run(ctx context.Context)          // LISTEN con reconexión y backoff
+func (h *Hub) Subscribe(storeID uuid.UUID, orderID *uuid.UUID) (<-chan Event, func())
+```
+
+Formato SSE (`Content-Type: text/event-stream`, `Cache-Control: no-cache`,
+`X-Accel-Buffering: no`):
+
+```
+event: resync          ← siempre al conectar, y a todos tras reconectar el LISTEN
+data: {}
+
+event: order
+data: {"orderId":"…"}
+
+: ping                  ← cada 20 s
+```
+
+| Ruta | Filtra |
+|---|---|
+| `GET /panel/orders/stream` | todos los pedidos del local (`auth.FromContext`) |
+| `GET /public/orders/{trackingToken}/stream` | solo ese pedido |
+
+El cliente **no confía** en el contenido del evento: al recibir `order` o
+`resync`, y al reconectar, vuelve a pedir `GET /panel/orders` o el seguimiento.
+
+## 4. Pantallas
+
+### Cliente (agente `customer-web`)
+
+- `/m/[token]`: la hoja "Tu pedido" se vuelve checkout: nombre (obligatorio),
+  propina si `acceptsTips` ("Sin propina" elegido al inicio, 5 %, 10 %, otro
+  valor), botón **"Pedir y pagar en caja · $X"**. Genera la `Idempotency-Key`
+  al abrir el checkout y la reutiliza en reintentos. Si responde
+  `PRODUCT_UNAVAILABLE`, marca esos productos y no vacía el carrito.
+  Al crear el pedido: vacía el carrito y va al seguimiento.
+- `/m/[token]/pedido/[tracking]`: con el tema del local. Número grande, estado
+  y qué sigue:
+  - `awaiting_payment`: "Paga en la caja. Muestra este número: 12" + total y minutos para vencer.
+  - `received`: "Recibimos tu pedido".
+  - `preparing`: "Estamos preparando tu pedido".
+  - `ready` + `serve`: "Tu pedido está listo. Te lo llevamos a {label}".
+  - `ready` + `pickup`: "Tu pedido está listo. Pasa a recogerlo en {label}".
+  - `delivered`: "Pedido entregado. ¡Gracias!".
+  - `expired`: "Tu pedido venció porque no se pagó a tiempo".
+  - `cancelled`: "El local canceló tu pedido".
+  - Sin conexión: aviso fijo. Se actualiza por SSE.
+- El catálogo muestra "Tus pedidos" (los `trackingToken` de ese QR guardados en
+  `localStorage`, clave `pqr:orders:v1:<qrToken>`), con enlace al seguimiento.
+
+### Panel (agente `panel-web`)
+
+Ruta base `/panel`. Sin login: `/panel` lista los locales y deja crear uno;
+`/panel/[slug]/…` es el panel de ese local. El cliente HTTP del panel manda
+`X-Store-Slug` en cada petición. Tokens `--p-*`, letra Archivo, números tabulares.
+
+1. **Inicio** `/panel/[slug]`: estado abierto/cerrado con un interruptor
+   grande, accesos a Caja, Catálogo, Puntos QR, Diseño y Ajustes, y un
+   recordatorio de qué falta ("Aún no tienes productos", "Aún no tienes QR").
+2. **Caja** `/panel/[slug]/caja`: botón "Activar sonido y empezar turno";
+   columnas Por cobrar, Nuevos, Preparando, Listos (sin preparación: Por
+   cobrar, Por entregar, Entregados). Tarjeta: punto como dato más grande
+   ("Mesa 7"; si es el local completo, el número), número, productos con
+   opciones y notas, minutos, total, "Verificar edad", "Pago tardío". Un botón
+   grande avanza ("Confirmar pago · $X", "Empezar a preparar", "Marcar listo",
+   "Entregar"). Cancelar en un menú secundario, pidiendo motivo cuando aplique.
+   Sonido y resalte al entrar un pedido hasta que lo toquen. Aviso fijo "Sin
+   conexión. Los pedidos pueden no estar al día" si el SSE se cae.
+3. **Catálogo** `/panel/[slug]/catalogo`: categorías y productos en una sola
+   pantalla; formulario de producto con foto (subir y ver), precio en pesos
+   (se envía en centavos), opciones, +18; interruptor "Disponible" en la
+   lista; subir y bajar para ordenar.
+4. **Puntos QR** `/panel/[slug]/qr`: crear "Mesa 1 a Mesa N" de una vez o uno
+   suelto; ver, descargar e **imprimir** los QR (página de impresión con un QR
+   por tarjeta y su etiqueta; el navegador guarda como PDF); regenerar uno.
+5. **Diseño** `/panel/[slug]/diseno`: preset, color de marca, layout; vista
+   previa del catálogo a un lado; muestra el error de contraste en palabras.
+6. **Ajustes** `/panel/[slug]/ajustes`: nombre, propina, preparación, tarifa
+   de impuesto en % (se envía en bps).
+
+Precios en pantalla con `formatCOP`. El dueño escribe pesos ("28000"); el panel
+convierte a centavos.

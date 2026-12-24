@@ -1,0 +1,171 @@
+-- Consultas del módulo order (agente orders-backend).
+-- Todas las tablas de aquí tienen RLS: corren dentro de WithTenant. La única
+-- excepción es GetOrderStoreSettings (stores, sin RLS), de solo lectura y
+-- filtrada por un local ya resuelto desde una fuente confiable.
+
+-- name: GetOrderStoreSettings :one
+-- Tarifa por defecto, preparación y fecha de negocio (zona horaria del local).
+SELECT default_tax_bps, has_preparation,
+       (now() AT TIME ZONE timezone)::date AS business_date
+FROM stores
+WHERE id = @id AND is_active;
+
+-- name: GetOrderByIdempotencyKey :one
+SELECT id, tracking_token, number, status, total_cents
+FROM orders
+WHERE idempotency_key = @idempotency_key;
+
+-- name: ListProductsForOrder :many
+-- Vendible = disponible, sin archivar y en una categoría activa (lo mismo que
+-- muestra el catálogo público).
+SELECT p.id, p.name, p.price_cents, p.tax_rate_bps, p.is_age_restricted,
+       (p.is_available AND NOT p.is_archived AND c.is_active)::bool AS sellable
+FROM products p
+JOIN categories c ON c.id = p.category_id
+WHERE p.id = ANY(@ids::uuid[]);
+
+-- name: ListModifierGroupsForProducts :many
+SELECT id, product_id, name, min_select, max_select
+FROM modifier_groups
+WHERE product_id = ANY(@product_ids::uuid[])
+ORDER BY product_id, position, id;
+
+-- name: ListModifiersForProducts :many
+SELECT m.id, m.group_id, m.name, m.price_cents, m.is_available
+FROM modifiers m
+JOIN modifier_groups g ON g.id = m.group_id
+WHERE g.product_id = ANY(@product_ids::uuid[])
+ORDER BY g.position, g.id, m.position, m.id;
+
+-- name: NextOrderNumber :one
+-- Consecutivo por local y día. Bloquea la fila del contador hasta el final
+-- de la transacción: si el pedido no se crea, el número no se pierde.
+INSERT INTO order_counters (store_id, business_date, last_number)
+VALUES (current_setting('app.store_id')::uuid, @business_date, 1)
+ON CONFLICT (store_id, business_date)
+DO UPDATE SET last_number = order_counters.last_number + 1
+RETURNING last_number;
+
+-- name: InsertOrder :one
+-- Sin fila de vuelta = otra petición ya creó el pedido con esa llave.
+INSERT INTO orders (
+  store_id, service_point_id, point_label, fulfillment, business_date, number,
+  tracking_token, idempotency_key, customer_name, notes, payment_method,
+  subtotal_cents, tax_cents, tip_cents, total_cents, expires_at
+) VALUES (
+  current_setting('app.store_id')::uuid, @service_point_id, @point_label, @fulfillment,
+  @business_date, @number, @tracking_token, @idempotency_key, @customer_name, @notes,
+  @payment_method, @subtotal_cents, @tax_cents, @tip_cents, @total_cents,
+  now() + interval '20 minutes'
+)
+ON CONFLICT (store_id, idempotency_key) DO NOTHING
+RETURNING id, tracking_token, number, status, total_cents;
+
+-- name: InsertOrderItem :exec
+INSERT INTO order_items (
+  id, store_id, order_id, product_id, product_name, unit_price_cents,
+  tax_rate_bps, quantity, modifiers, notes, is_age_restricted
+) VALUES (
+  @id, current_setting('app.store_id')::uuid, @order_id, @product_id, @product_name,
+  @unit_price_cents, @tax_rate_bps, @quantity, @modifiers, @notes, @is_age_restricted
+);
+
+-- name: GetServicePointForOrder :one
+SELECT id, label, kind, fulfillment
+FROM service_points
+WHERE id = @id AND is_active;
+
+
+-- name: LockOrder :one
+SELECT id, status, payment_method, total_cents, paid_at,
+       (expires_at < now())::bool AS past_expiry
+FROM orders
+WHERE id = @id
+FOR UPDATE;
+
+-- name: UpdateOrderStatus :exec
+UPDATE orders
+SET status = @status,
+    late_payment = late_payment OR @late_payment::bool,
+    paid_at = CASE WHEN @mark_paid::bool THEN coalesce(paid_at, now()) ELSE paid_at END
+WHERE id = @id;
+
+-- name: InsertOrderEvent :exec
+INSERT INTO order_events (store_id, order_id, from_status, to_status, actor_user_id, reason)
+VALUES (
+  current_setting('app.store_id')::uuid, @order_id, sqlc.narg(from_status),
+  @to_status, sqlc.narg(actor_user_id), @reason
+);
+
+-- name: NotifyOrder :exec
+-- Carga útil del canal "orders" (contracts.md, sección 3).
+SELECT pg_notify('orders', json_build_object(
+  'store_id', current_setting('app.store_id')::uuid,
+  'order_id', @order_id::uuid
+)::text);
+
+-- name: InsertCounterPayment :exec
+-- Pago en caja: sin cuenta de pasarela; confirmed_by NULL mientras no hay login.
+INSERT INTO payments (store_id, order_id, account_id, reference, status, amount_cents, confirmed_by)
+VALUES (
+  current_setting('app.store_id')::uuid, @order_id, NULL, @reference, 'approved',
+  @amount_cents, sqlc.narg(confirmed_by)
+);
+
+
+-- name: StoresWithExpiredOrders :many
+-- Cruza locales (SECURITY DEFINER): solo devuelve IDs.
+SELECT stores_with_expired_orders()::uuid AS store_id;
+
+-- name: LockExpiredOrderIDs :many
+SELECT id
+FROM orders
+WHERE status = 'awaiting_payment' AND expires_at < now()
+ORDER BY expires_at
+LIMIT 100
+FOR UPDATE SKIP LOCKED;
+
+
+-- name: GetTrackingOrder :one
+SELECT o.number, o.status, o.payment_method, o.late_payment, o.point_label,
+       o.fulfillment, sp.kind AS point_kind, sp.qr_token, sp.is_active AS point_active,
+       o.customer_name, o.subtotal_cents, o.tax_cents, o.tip_cents, o.total_cents,
+       o.created_at, o.expires_at
+FROM orders o
+JOIN service_points sp ON sp.id = o.service_point_id
+WHERE o.id = @id;
+
+-- name: ListBoardOrders :many
+-- Tablero de caja: por cobrar en caja sin vencer, activos y entregados de las
+-- últimas 3 horas. Los pedidos en línea sin pagar no se muestran.
+SELECT o.id, o.number, o.status, o.point_label, sp.kind AS point_kind, o.fulfillment,
+       o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
+       o.late_payment,
+       EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
+       o.notes, o.total_cents, o.created_at, o.expires_at
+FROM orders o
+JOIN service_points sp ON sp.id = o.service_point_id
+WHERE (o.status = 'awaiting_payment' AND o.payment_method = 'counter' AND o.expires_at > now())
+   OR o.status IN ('received', 'preparing', 'ready')
+   OR (o.status = 'delivered' AND EXISTS (
+         SELECT 1 FROM order_events e
+         WHERE e.order_id = o.id AND e.to_status = 'delivered'
+           AND e.created_at > now() - interval '3 hours'))
+ORDER BY o.created_at, o.number;
+
+-- name: GetBoardOrder :one
+SELECT o.id, o.number, o.status, o.point_label, sp.kind AS point_kind, o.fulfillment,
+       o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
+       o.late_payment,
+       EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
+       o.notes, o.total_cents, o.created_at, o.expires_at
+FROM orders o
+JOIN service_points sp ON sp.id = o.service_point_id
+WHERE o.id = @id;
+
+-- name: ListOrderItems :many
+-- Los ítems usan UUIDv7: ordenar por id conserva el orden del carrito.
+SELECT order_id, product_name, quantity, unit_price_cents, modifiers, notes
+FROM order_items
+WHERE order_id = ANY(@order_ids::uuid[])
+ORDER BY order_id, id;

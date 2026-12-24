@@ -1,0 +1,77 @@
+package order
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"pedidos-qr/backend/internal/order/orderdb"
+	"pedidos-qr/backend/internal/platform/db"
+)
+
+// ExpiryInterval es cada cuánto corre la tarea de vencimiento.
+const ExpiryInterval = 30 * time.Second
+
+// ExpireDue vence los pedidos sin pagar cuyo plazo pasó. Recorre los locales
+// de stores_with_expired_orders() y, en cada uno, bloquea con SKIP LOCKED
+// (otra instancia o un pago en curso no se esperan) y pasa cada pedido por la
+// máquina de estados. Devuelve cuántos venció.
+func ExpireDue(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) (int, error) {
+	stores, err := orderdb.New(pool).StoresWithExpiredOrders(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("stores with expired orders: %w", err)
+	}
+	total := 0
+	for _, storeID := range stores {
+		n := 0
+		err := db.WithTenant(ctx, pool, storeID, func(tx pgx.Tx) error {
+			ids, err := orderdb.New(tx).LockExpiredOrderIDs(ctx)
+			if err != nil {
+				return fmt.Errorf("lock expired: %w", err)
+			}
+			for _, id := range ids {
+				if _, err := Apply(ctx, tx, storeID, id, Expire()); err != nil {
+					return err
+				}
+				n++
+			}
+			return nil
+		})
+		if err != nil {
+			// Un local con problemas no detiene a los demás.
+			log.ErrorContext(ctx, "expire orders", "store_id", storeID, "error", err)
+			continue
+		}
+		total += n
+	}
+	return total, nil
+}
+
+// StartExpiryWorker arranca en una goroutine la tarea que vence pedidos cada
+// 30 s y vuelve de inmediato. Se detiene cuando ctx termina.
+func StartExpiryWorker(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+	go func() {
+		t := time.NewTicker(ExpiryInterval)
+		defer t.Stop()
+		for {
+			runCtx, cancel := context.WithTimeout(ctx, ExpiryInterval)
+			n, err := ExpireDue(runCtx, pool, log)
+			cancel()
+			switch {
+			case err != nil && ctx.Err() == nil:
+				log.ErrorContext(ctx, "expiry worker", "error", err)
+			case n > 0:
+				log.InfoContext(ctx, "orders expired", "count", n)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}

@@ -30,7 +30,7 @@ func TestHealth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			NewRouter(log, fakePinger{tc.pingErr}).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil))
+			NewRouter(log, fakePinger{tc.pingErr}, nil).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil))
 			if rec.Code != tc.status {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
 			}
@@ -51,7 +51,7 @@ func TestHealth(t *testing.T) {
 func TestNotFoundUsesErrorFormat(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	rec := httptest.NewRecorder()
-	NewRouter(log, fakePinger{}).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/no-existe", nil))
+	NewRouter(log, fakePinger{}, nil).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/no-existe", nil))
 
 	var body ErrorBody
 	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {

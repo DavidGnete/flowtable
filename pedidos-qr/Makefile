@@ -1,10 +1,10 @@
 # Comandos del proyecto (CLAUDE.md). Funcionan en Linux, macOS y Windows.
 #   make dev      levanta base, migraciones, API y frontend con recarga en vivo
-#   make test     pruebas del backend contra pedidos_test (levanta la base si hace falta)
+#   make test     pruebas del backend (contra pedidos_test) y del frontend
 #   make lint     golangci-lint, sqlc diff, ESLint y tsc
 #   make migrate  aplica las migraciones a la base de desarrollo
 #   make sqlc     regenera el código de db/queries
-#   make seed     datos de ejemplo (fase 1)
+#   make seed     locales de ejemplo con sus QR (ver la regla seed)
 
 # Variables de .env para los comandos que corren en tu equipo.
 -include .env
@@ -22,7 +22,7 @@ else
 RACE ?= -race
 endif
 
-.PHONY: dev down db migrate migrate-test test lint lint-go lint-web sqlc sqlc-check seed web-install check-env
+.PHONY: dev down db migrate migrate-test test test-go test-web lint lint-go lint-web sqlc sqlc-check seed web-install check-env
 
 dev: check-env
 	docker compose up --build --watch
@@ -39,8 +39,13 @@ migrate: db
 migrate-test: db
 	cd backend && go run ./cmd/migrate -url-env TEST_MIGRATIONS_DATABASE_URL up
 
-test: migrate-test
+test: test-go test-web
+
+test-go: migrate-test
 	cd backend && go test $(RACE) -count=1 ./...
+
+test-web:
+	cd frontend && pnpm test
 
 lint: lint-go sqlc-check lint-web
 
@@ -59,9 +64,11 @@ sqlc:
 sqlc-check:
 	$(SQLC) diff
 
-seed:
-	@echo make seed se implementa en la fase 1.
-	@exit 1
+# make seed                         crea la pizzería, el bar y la papelería
+# make seed ARGS="close pizzeria"   cierra un local (open para abrirlo)
+# make seed ARGS="empty"            crea un local sin productos
+seed: migrate
+	cd backend && go run ./cmd/seed $(ARGS)
 
 # Sin regla para el archivo .env: así -include .env no intenta crearlo y
 # los comandos que no usan la base (lint, sqlc) funcionan sin él.

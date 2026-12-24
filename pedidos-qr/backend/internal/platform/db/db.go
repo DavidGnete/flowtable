@@ -30,11 +30,24 @@ func WithTenant(ctx context.Context, db Beginner, storeID uuid.UUID, fn func(pgx
 		return ErrNoTenant
 	}
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT set_config('app.store_id', $1, true)", storeID.String()); err != nil {
-			return fmt.Errorf("set tenant: %w", err)
+		if err := SetTenant(ctx, tx, storeID); err != nil {
+			return err
 		}
 		return fn(tx)
 	})
+}
+
+// SetTenant fija el local en una transacción ya abierta. Úsala solo cuando
+// la misma transacción debe tocar primero tablas sin RLS (p. ej. crear el
+// local y luego su catálogo); en todo lo demás, usa WithTenant.
+func SetTenant(ctx context.Context, tx pgx.Tx, storeID uuid.UUID) error {
+	if storeID == uuid.Nil {
+		return ErrNoTenant
+	}
+	if _, err := tx.Exec(ctx, "SELECT set_config('app.store_id', $1, true)", storeID.String()); err != nil {
+		return fmt.Errorf("set tenant: %w", err)
+	}
+	return nil
 }
 
 // NewPool abre el pool de la API.

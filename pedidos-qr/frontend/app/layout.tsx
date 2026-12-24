@@ -1,13 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo } from "next/font/google";
-import "./globals.css";
 
-// Archivo es la letra del panel y del par "directa" (docs/DISENO.md).
-// Los pares de cada tema se cargan en la fase 1.
-const archivo = Archivo({
-  variable: "--font-archivo",
-  subsets: ["latin"],
-});
+import { archivo } from "@/lib/fonts";
+
+import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Pedidos QR",

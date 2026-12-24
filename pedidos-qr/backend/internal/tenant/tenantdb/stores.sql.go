@@ -33,7 +33,8 @@ type CreateStoreRow struct {
 	CreatedAt    time.Time
 }
 
-// stores no tiene RLS: estas consultas viven solo en el módulo tenant.
+// stores no tiene RLS: estas consultas viven solo en el módulo tenant y
+// filtran siempre por un local ya resuelto desde una fuente confiable.
 func (q *Queries) CreateStore(ctx context.Context, arg CreateStoreParams) (CreateStoreRow, error) {
 	row := q.db.QueryRow(ctx, createStore, arg.Slug, arg.Name, arg.BusinessType)
 	var i CreateStoreRow
@@ -43,6 +44,45 @@ func (q *Queries) CreateStore(ctx context.Context, arg CreateStoreParams) (Creat
 		&i.Name,
 		&i.BusinessType,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getPublicStore = `-- name: GetPublicStore :one
+SELECT id, name, business_type, currency, is_open, accepts_tips,
+       accepts_online, accepts_counter, has_preparation, theme
+FROM stores
+WHERE id = $1 AND is_active
+`
+
+type GetPublicStoreRow struct {
+	ID             uuid.UUID
+	Name           string
+	BusinessType   string
+	Currency       string
+	IsOpen         bool
+	AcceptsTips    bool
+	AcceptsOnline  bool
+	AcceptsCounter bool
+	HasPreparation bool
+	Theme          []byte
+}
+
+// Datos del local que ve el cliente. El id sale de resolve_qr, nunca de la petición.
+func (q *Queries) GetPublicStore(ctx context.Context, id uuid.UUID) (GetPublicStoreRow, error) {
+	row := q.db.QueryRow(ctx, getPublicStore, id)
+	var i GetPublicStoreRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.BusinessType,
+		&i.Currency,
+		&i.IsOpen,
+		&i.AcceptsTips,
+		&i.AcceptsOnline,
+		&i.AcceptsCounter,
+		&i.HasPreparation,
+		&i.Theme,
 	)
 	return i, err
 }
@@ -72,4 +112,93 @@ func (q *Queries) GetStore(ctx context.Context, id uuid.UUID) (GetStoreRow, erro
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getStoreIDBySlug = `-- name: GetStoreIDBySlug :one
+SELECT id FROM stores WHERE slug = $1
+`
+
+func (q *Queries) GetStoreIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getStoreIDBySlug, slug)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertStore = `-- name: InsertStore :one
+INSERT INTO stores (
+  slug, name, business_type, default_tax_bps, has_preparation,
+  accepts_tips, accepts_online, accepts_counter, is_open, theme
+) VALUES (
+  $1, $2, $3, $4, $5,
+  $6, $7, $8, $9, $10
+)
+RETURNING id
+`
+
+type InsertStoreParams struct {
+	Slug           string
+	Name           string
+	BusinessType   string
+	DefaultTaxBps  int32
+	HasPreparation bool
+	AcceptsTips    bool
+	AcceptsOnline  bool
+	AcceptsCounter bool
+	IsOpen         bool
+	Theme          []byte
+}
+
+// Alta completa de un local (seed y, en la fase 4, el registro).
+func (q *Queries) InsertStore(ctx context.Context, arg InsertStoreParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertStore,
+		arg.Slug,
+		arg.Name,
+		arg.BusinessType,
+		arg.DefaultTaxBps,
+		arg.HasPreparation,
+		arg.AcceptsTips,
+		arg.AcceptsOnline,
+		arg.AcceptsCounter,
+		arg.IsOpen,
+		arg.Theme,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const resolveQR = `-- name: ResolveQR :one
+SELECT r.store_id::uuid AS store_id, r.service_point_id::uuid AS service_point_id
+FROM resolve_qr($1::text) AS r
+`
+
+type ResolveQRRow struct {
+	StoreID        uuid.UUID
+	ServicePointID uuid.UUID
+}
+
+// Única consulta pública que cruza locales: de un token a (local, punto).
+func (q *Queries) ResolveQR(ctx context.Context, token string) (ResolveQRRow, error) {
+	row := q.db.QueryRow(ctx, resolveQR, token)
+	var i ResolveQRRow
+	err := row.Scan(&i.StoreID, &i.ServicePointID)
+	return i, err
+}
+
+const setStoreOpenBySlug = `-- name: SetStoreOpenBySlug :execrows
+UPDATE stores SET is_open = $1 WHERE slug = $2
+`
+
+type SetStoreOpenBySlugParams struct {
+	IsOpen bool
+	Slug   string
+}
+
+func (q *Queries) SetStoreOpenBySlug(ctx context.Context, arg SetStoreOpenBySlugParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setStoreOpenBySlug, arg.IsOpen, arg.Slug)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

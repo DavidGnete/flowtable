@@ -26,8 +26,51 @@
   --color-p-alert: var(--p-alert);
 
   --font-sans: var(--font-archivo), system-ui, sans-serif;
+  --font-t-title: var(--t-font-title);
+  --font-t-body: var(--t-font-body);
+  --radius-t: var(--t-radius);
 }
 
 body {
   font-size: var(--text-base);
+}
+
+/* Foco visible en todo lo interactivo. */
+:where(a, button, input, textarea, select, summary):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+  dialog.sheet[open] {
+    animation: sheet-up 180ms ease-out;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* Con una hoja abierta, la página de atrás no se desplaza. */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* Hoja que sube desde abajo, sobre <dialog>. */
+dialog.sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 32rem;
+  max-height: 92dvh;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--t-radius) + 8px) calc(var(--t-radius) + 8px) 0 0;
+}
+dialog.sheet::backdrop {
+  background: rgb(0 0 0 / 0.5);
 }

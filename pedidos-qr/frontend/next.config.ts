@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Deja que un celular en la misma red local use el servidor de desarrollo
+  // (WEB_BIND=0.0.0.0). Solo aplica a `next dev`.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*", "172.*.*.*"],
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiURL}/api/:path*` }];
   },

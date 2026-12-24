@@ -71,7 +71,8 @@ services:
       API_INTERNAL_URL: http://api:8080
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "127.0.0.1:3000:3000"
+      # WEB_BIND=0.0.0.0 en .env deja entrar a tu celular por la red local.
+      - "${WEB_BIND:-127.0.0.1}:3000:3000"
     depends_on:
       api: { condition: service_started }
     develop:

@@ -18,8 +18,9 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// NewRouter arma las rutas de la API.
-func NewRouter(log *slog.Logger, db Pinger) http.Handler {
+// NewRouter arma las rutas de la API. mount registra las rutas de cada
+// módulo bajo /api; puede ser nil.
+func NewRouter(log *slog.Logger, db Pinger, mount func(r chi.Router)) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(log))
@@ -27,6 +28,9 @@ func NewRouter(log *slog.Logger, db Pinger) http.Handler {
 
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/health", health(db))
+		if mount != nil {
+			mount(r)
+		}
 	})
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		WriteError(w, http.StatusNotFound, "NOT_FOUND", "La ruta no existe.")

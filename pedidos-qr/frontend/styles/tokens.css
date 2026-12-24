@@ -1,0 +1,49 @@
+/* Cliente: valores por defecto (preset "horno"). El servidor los reemplaza
+   con el tema del local en el atributo style del contenedor. */
+:root {
+  --t-brand: #b3261e;
+  --t-on-brand: #ffffff;
+  --t-background: #f4f6f7;
+  --t-surface: #ffffff;
+  --t-text: #1b1f22;
+  --t-muted: #586067;
+  --t-border: #d9dee1;
+  --t-radius: 10px;
+  --t-font-title: var(--font-archivo), system-ui, sans-serif;
+  --t-font-body: var(--font-archivo), system-ui, sans-serif;
+
+  /* Panel: fijos para todos los locales. */
+  --p-background: #eef0f2;
+  --p-surface: #ffffff;
+  --p-text: #14181c;
+  --p-muted: #55606a;
+  --p-border: #cfd5da;
+  --p-action: #14181c;
+  --p-on-action: #ffffff;
+  --p-due: #7a4b00;
+  --p-new: #0b57a4;
+  --p-prep: #6a3fa0;
+  --p-ready: #1a6b3c;
+  --p-alert: #b3261e;
+
+  /* Comunes */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --tap: 44px;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-order: 3rem; /* número de pedido y de mesa */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "horno": {
+    "brand": "#b3261e", "onBrand": "#ffffff",
+    "background": "#f4f6f7", "surface": "#ffffff",
+    "text": "#1b1f22", "muted": "#586067", "border": "#d9dee1",
+    "font": "directa", "radius": "suave", "layout": "fotos"
+  },
+  "barra": {
+    "brand": "#c6e04a", "onBrand": "#14181c",
+    "background": "#0f2a24", "surface": "#173830",
+    "text": "#eef5f1", "muted": "#a9c2b8", "border": "#2c5247",
+    "font": "directa", "radius": "recto", "layout": "carta"
+  },
+  "miga": {
+    "brand": "#1f4e8c", "onBrand": "#ffffff",
+    "background": "#eaf2f9", "surface": "#ffffff",
+    "text": "#16263a", "muted": "#4d6076", "border": "#c9d9e8",
+    "font": "cercana", "radius": "redondo", "layout": "lista"
+  },
+  "grano": {
+    "brand": "#2f6b3a", "onBrand": "#ffffff",
+    "background": "#ffffff", "surface": "#f1f5f0",
+    "text": "#1c241d", "muted": "#566158", "border": "#d5ded4",
+    "font": "editorial", "radius": "suave", "layout": "lista"
+  },
+  "vitrina": {
+    "brand": "#1a1c1e", "onBrand": "#ffffff",
+    "background": "#ffffff", "surface": "#f3f4f5",
+    "text": "#1a1c1e", "muted": "#5a6066", "border": "#dcdfe2",
+    "font": "cercana", "radius": "suave", "layout": "fotos"
+  }
+}

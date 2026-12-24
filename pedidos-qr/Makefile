@@ -1,0 +1,67 @@
+# Comandos del proyecto (CLAUDE.md). Funcionan en Linux, macOS y Windows.
+#   make dev      levanta base, migraciones, API y frontend con recarga en vivo
+#   make test     pruebas del backend contra pedidos_test (levanta la base si hace falta)
+#   make lint     golangci-lint, sqlc diff, ESLint y tsc
+#   make migrate  aplica las migraciones a la base de desarrollo
+#   make sqlc     regenera el código de db/queries
+#   make seed     datos de ejemplo (fase 1)
+
+# Variables de .env para los comandos que corren en tu equipo.
+-include .env
+export
+
+SQLC_VERSION := 1.32.0
+SQLC := docker run --rm -v "$(CURDIR):/src" -w /src sqlc/sqlc:$(SQLC_VERSION)
+# Evita que Git Bash convierta /src en C:/Program Files/Git/src.
+export MSYS_NO_PATHCONV := 1
+
+# -race necesita cgo y un compilador de C; en Windows no viene instalado.
+ifeq ($(OS),Windows_NT)
+RACE ?=
+else
+RACE ?= -race
+endif
+
+.PHONY: dev down db migrate migrate-test test lint lint-go lint-web sqlc sqlc-check seed web-install
+
+dev: .env
+	docker compose up --build --watch
+
+down:
+	docker compose down
+
+db: .env
+	docker compose up -d --wait db
+
+migrate: db
+	cd backend && go run ./cmd/migrate up
+
+migrate-test: db
+	cd backend && go run ./cmd/migrate -url-env TEST_MIGRATIONS_DATABASE_URL up
+
+test: migrate-test
+	cd backend && go test $(RACE) -count=1 ./...
+
+lint: lint-go sqlc-check lint-web
+
+lint-go:
+	cd backend && golangci-lint run ./...
+
+lint-web: web-install
+	cd frontend && pnpm lint && pnpm typecheck
+
+web-install:
+	cd frontend && pnpm install --frozen-lockfile
+
+sqlc:
+	$(SQLC) generate
+
+sqlc-check:
+	$(SQLC) diff
+
+seed:
+	@echo make seed se implementa en la fase 1.
+	@exit 1
+
+.env:
+	$(error Falta .env. Copia .env.example a .env y cambia las contrasenas)

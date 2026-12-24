@@ -1,0 +1,40 @@
+# Un paquete generado por módulo: cada módulo es dueño de sus consultas.
+# Las tablas sin RLS (stores, users, sessions, memberships) solo se consultan
+# desde tenant y auth (ver docs/ARQUITECTURA.md).
+#
+# Las opciones comunes se definen una vez (&go) y cada módulo las reutiliza (*go).
+version: "2"
+
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/tenant
+    gen:
+      go: &go
+        package: tenantdb
+        out: backend/internal/tenant/tenantdb
+        sql_package: pgx/v5
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true
+        overrides:
+          - db_type: uuid
+            go_type: github.com/google/uuid.UUID
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: github.com/google/uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            go_type: time.Time
+          - db_type: citext
+            go_type: string
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/catalog
+    gen:
+      go:
+        <<: *go
+        package: catalogdb
+        out: backend/internal/catalog/catalogdb

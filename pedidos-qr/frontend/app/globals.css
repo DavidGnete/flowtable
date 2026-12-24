@@ -1,0 +1,33 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+
+/* Las utilidades de Tailwind leen los tokens: bg-t-brand, text-p-muted, etc.
+   Los --t-* cambian por local (tema); los --p-* son fijos del panel. */
+@theme inline {
+  --color-t-brand: var(--t-brand);
+  --color-t-on-brand: var(--t-on-brand);
+  --color-t-background: var(--t-background);
+  --color-t-surface: var(--t-surface);
+  --color-t-text: var(--t-text);
+  --color-t-muted: var(--t-muted);
+  --color-t-border: var(--t-border);
+
+  --color-p-background: var(--p-background);
+  --color-p-surface: var(--p-surface);
+  --color-p-text: var(--p-text);
+  --color-p-muted: var(--p-muted);
+  --color-p-border: var(--p-border);
+  --color-p-action: var(--p-action);
+  --color-p-on-action: var(--p-on-action);
+  --color-p-due: var(--p-due);
+  --color-p-new: var(--p-new);
+  --color-p-prep: var(--p-prep);
+  --color-p-ready: var(--p-ready);
+  --color-p-alert: var(--p-alert);
+
+  --font-sans: var(--font-archivo), system-ui, sans-serif;
+}
+
+body {
+  font-size: var(--text-base);
+}

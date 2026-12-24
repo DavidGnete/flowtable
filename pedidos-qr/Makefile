@@ -22,15 +22,15 @@ else
 RACE ?= -race
 endif
 
-.PHONY: dev down db migrate migrate-test test lint lint-go lint-web sqlc sqlc-check seed web-install
+.PHONY: dev down db migrate migrate-test test lint lint-go lint-web sqlc sqlc-check seed web-install check-env
 
-dev: .env
+dev: check-env
 	docker compose up --build --watch
 
 down:
 	docker compose down
 
-db: .env
+db: check-env
 	docker compose up -d --wait db
 
 migrate: db
@@ -47,7 +47,7 @@ lint: lint-go sqlc-check lint-web
 lint-go:
 	cd backend && golangci-lint run ./...
 
-lint-web: web-install
+lint-web:
 	cd frontend && pnpm lint && pnpm typecheck
 
 web-install:
@@ -63,5 +63,7 @@ seed:
 	@echo make seed se implementa en la fase 1.
 	@exit 1
 
-.env:
-	$(error Falta .env. Copia .env.example a .env y cambia las contrasenas)
+# Sin regla para el archivo .env: así -include .env no intenta crearlo y
+# los comandos que no usan la base (lint, sqlc) funcionan sin él.
+check-env:
+	$(if $(wildcard .env),,$(error Falta .env. Copia .env.example a .env y cambia las contrasenas))

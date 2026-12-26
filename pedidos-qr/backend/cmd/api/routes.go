@@ -35,7 +35,7 @@ func routes(d deps) func(chi.Router) {
 	return func(r chi.Router) {
 		r.Route("/public", func(r chi.Router) {
 			r.Get("/catalog/{qrToken}", catalog.PublicHandler(d.pool, d.log))
-			order.PublicRoutes(r, d.pool, d.log)
+			order.PublicRoutes(r, d.pool, d.log, d.media)
 			realtime.PublicRoutes(r, d.hub, d.pool, d.log)
 			media.PublicRoutes(r, d.media, d.log)
 		})
@@ -52,7 +52,7 @@ func routes(d deps) func(chi.Router) {
 				tenant.PanelRoutes(r, d.pool, d.log, d.cfg.PublicBaseURL)
 				catalog.PanelRoutes(r, d.pool, d.log)
 				media.PanelRoutes(r, d.media, d.log)
-				order.PanelRoutes(r, d.pool, d.log)
+				order.PanelRoutes(r, d.pool, d.log, d.media)
 				realtime.PanelRoutes(r, d.hub, d.log)
 			})
 		})

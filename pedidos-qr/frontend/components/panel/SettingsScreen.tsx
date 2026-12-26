@@ -11,6 +11,7 @@ import type { Store } from "@/lib/panel/types";
 import { useResource } from "@/lib/panel/use-resource";
 
 import { LoadError, Loading } from "./feedback";
+import { PaymentSettings } from "./PaymentSettings";
 
 export function SettingsScreen({ slug }: { slug: string }) {
   const store = useResource(`store:${slug}`, () => getStore(slug));
@@ -25,9 +26,10 @@ export function SettingsScreen({ slug }: { slug: string }) {
         description="Lo básico de tu local. Puedes cambiarlo cuando quieras."
       />
       {saved && <Notice tone="success" title="Guardamos tus cambios." />}
-      {/* La key reinicia el formulario con lo que devolvió el servidor. */}
+      {/* La key reinicia el formulario con lo que devolvió el servidor (solo sus campos:
+          los cambios de "Cómo te pagan" no borran lo que se esté escribiendo aquí). */}
       <SettingsForm
-        key={JSON.stringify(store.data)}
+        key={formKey(store.data)}
         slug={slug}
         store={store.data}
         onChange={() => setSaved(false)}
@@ -36,8 +38,13 @@ export function SettingsScreen({ slug }: { slug: string }) {
           setSaved(true);
         }}
       />
+      <PaymentSettings slug={slug} store={store.data} onStoreChange={(s) => store.setData(() => s)} />
     </div>
   );
+}
+
+function formKey(s: Store): string {
+  return JSON.stringify([s.name, s.acceptsTips, s.hasPreparation, s.defaultTaxBps]);
 }
 
 function SettingsForm({

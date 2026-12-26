@@ -114,3 +114,40 @@ Lo que ya deja listo para los agentes (hecho, en verde):
 `frontend/lib/fonts.ts`, `frontend/styles/**`, `frontend/app/globals.css`,
 `backend/internal/tenant/theme/**`, `backend/internal/platform/**`.
 Si necesitas cambiarlos, pídeselo al coordinador en tu informe.
+
+## Fase de pagos por transferencia (contracts.md §6)
+
+El coordinador ya dejó: migración `00004` aplicada (desarrollo y pruebas),
+`tenant.PublicStore` con `AcceptsTransfer`/`PrepareBeforePayment`, firmas de
+`order.PublicRoutes/PanelRoutes/StartExpiryWorker` con `proofs *media.Store`,
+stubs en `internal/media/proof.go`, regla 3 de CLAUDE.md actualizada.
+
+### `pay-owner-backend`
+- `backend/internal/media/**` (implementa `proof.go`, exporta `ErrBusy`)
+- `backend/internal/tenant/admin*.go`, `backend/internal/tenant/routes.go` y sus pruebas
+- `db/queries/tenant/admin.sql`, `db/queries/tenant/payment_methods.sql` (nuevo)
+- Pruebas: validaciones por banco y tipo, reemplazo completo, máx. 5,
+  aislamiento (A no lee ni cambia los medios de B), `NO_PAYMENT_METHODS`,
+  `NO_PAYMENT_OPTION`, apagado automático de `accepts_transfer`, `SaveProof`
+  con tipo falso y gigante, `DHash` igual para la misma imagen recodificada,
+  el GET público nunca sirve `private/…`.
+
+### `pay-orders-backend`
+- `backend/internal/order/**`, `db/queries/order/**`
+- Pruebas: crear con `transfer` (y rechazo si el local no acepta), "Ya pagué"
+  con y sin captura, máx. 3, captura duplicada (`duplicateOfNumber`), no vence
+  con "Ya pagué", rechazar y volver a reclamar, confirmar desde cada estado,
+  `accept-unpaid` con y sin la opción, cancelar entregado sin pagar, tablero
+  con entregados sin pagar, retención a los 30 días, aislamiento (B no ve ni
+  confirma ni descarga comprobantes de A), `order_events` con cada `reason`.
+
+### `pay-panel-web`
+- `frontend/app/(panel)/**`, `frontend/components/panel/**`, `frontend/lib/panel/**`
+
+### `pay-customer-web`
+- `frontend/app/(cliente)/**`, `frontend/components/catalog/**`,
+  `frontend/components/tracking/**`, `frontend/lib/cart/**`,
+  `frontend/lib/catalog/**`, `frontend/lib/orders/**`
+
+Compartidos de solo lectura como siempre (`components/ui/**` incluido: si hace
+falta una pieza nueva, créala dentro de tu carpeta y anótalo en el informe).

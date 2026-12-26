@@ -128,7 +128,7 @@ func validate(req *CreateRequest) error {
 		return invalidRequest("notes", "Las notas pueden tener máximo 140 caracteres.")
 	}
 	switch req.PaymentMethod {
-	case "counter", "online":
+	case "counter", "transfer", "online":
 	default:
 		return invalidRequest("paymentMethod", "Elige cómo vas a pagar.")
 	}
@@ -205,8 +205,10 @@ func (s *service) create(ctx context.Context, key uuid.UUID, req CreateRequest) 
 			return newAPIError(http.StatusConflict, "STORE_CLOSED", "El local está cerrado. No recibe pedidos en este momento.")
 		case req.PaymentMethod == "online":
 			return newAPIError(http.StatusUnprocessableEntity, "PAYMENT_METHOD_UNAVAILABLE", "El pago en línea aún no está disponible. Paga en la caja.")
-		case !store.AcceptsCounter:
+		case req.PaymentMethod == "counter" && !store.AcceptsCounter:
 			return newAPIError(http.StatusUnprocessableEntity, "PAYMENT_METHOD_UNAVAILABLE", "Este local no recibe pagos en la caja.")
+		case req.PaymentMethod == "transfer" && !store.AcceptsTransfer:
+			return newAPIError(http.StatusUnprocessableEntity, "PAYMENT_METHOD_UNAVAILABLE", "Este local no recibe pagos por transferencia.")
 		case TipKind(req.Tip.Kind) != TipNone && !store.AcceptsTips:
 			return newAPIError(http.StatusUnprocessableEntity, "TIPS_DISABLED", "Este local no recibe propina.")
 		}
@@ -271,7 +273,7 @@ func (s *service) create(ctx context.Context, key uuid.UUID, req CreateRequest) 
 			IdempotencyKey: key,
 			CustomerName:   req.CustomerName,
 			Notes:          req.Notes,
-			PaymentMethod:  orderdb.PaymentMethodCounter,
+			PaymentMethod:  orderdb.PaymentMethod(req.PaymentMethod), // counter o transfer: validado arriba
 			SubtotalCents:  totals.SubtotalCents,
 			TaxCents:       totals.TaxCents,
 			TipCents:       totals.TipCents,

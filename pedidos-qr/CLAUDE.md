@@ -34,7 +34,7 @@ infra/                  Terraform
 ## Reglas que no se rompen
 1. **Aislamiento entre locales.** Toda tabla de negocio lleva `store_id` y RLS. Toda consulta corre dentro de `WithTenant(ctx, storeID, fn)`, que abre una transacción y ejecuta `set_config('app.store_id', $1, true)`. La API se conecta con un rol que no es dueño de las tablas ni superusuario.
 2. **El servidor calcula los precios.** El navegador envía IDs y cantidades, nunca totales.
-3. **Solo el webhook verificado, o la consulta directa a la pasarela, confirma un pago.** La URL de retorno del navegador no confirma nada.
+3. **Solo el webhook verificado, la consulta directa a la pasarela o una persona del local confirma un pago.** La URL de retorno del navegador no confirma nada. En pago por transferencia, la captura que sube el cliente tampoco: solo ayuda a la caja a buscar el pago en su app del banco.
 4. **Los webhooks son idempotentes.** Recibir el mismo evento dos veces deja un solo pago y un solo pedido en caja.
 5. **La plataforma nunca recibe el dinero.** Cada local cobra con su propia cuenta de la pasarela.
 6. **Dinero en centavos, `int64`/`bigint`.** Nunca `float`.

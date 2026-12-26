@@ -55,6 +55,21 @@ export function StepOpen({ slug, setup, update }: StepProps) {
           }
         />
         {error && <Notice tone="error" title={error} className="mt-4" />}
+
+        <div className="mt-6 border-t border-ui-border pt-5">
+          <h3 className="font-semibold">¿Cómo te pagan?</h3>
+          <p className="mt-1 text-ui-muted">
+            {store.acceptsTransfer
+              ? "En la caja y por transferencia. Puedes cambiar tus cuentas en Ajustes."
+              : "Ya puedes cobrar en la caja. ¿También recibes transferencias por Bancolombia, Nequi o Nu? Agrega tu cuenta en Ajustes."}
+          </p>
+          <Link
+            href={`/panel/${slug}/ajustes#pagos`}
+            className={buttonClasses({ variant: "secondary", className: "mt-3" })}
+          >
+            {store.acceptsTransfer ? "Ver cómo te pagan" : "Agregar transferencia"}
+          </Link>
+        </div>
       </Task>
 
       <Task n={2} title="Haz un pedido de prueba">

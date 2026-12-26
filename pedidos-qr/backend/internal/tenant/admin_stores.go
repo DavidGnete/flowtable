@@ -53,6 +53,10 @@ type PanelStore struct {
 	HasPreparation bool   `json:"hasPreparation"`
 	AcceptsCounter bool   `json:"acceptsCounter"`
 	DefaultTaxBps  int32  `json:"defaultTaxBps"`
+	// AcceptsTransfer: el cliente puede pagar por transferencia (§6.1).
+	AcceptsTransfer bool `json:"acceptsTransfer"`
+	// PrepareBeforePayment: la caja puede mandar a preparar sin pago.
+	PrepareBeforePayment bool `json:"prepareBeforePayment"`
 }
 
 // ---------- Crear y listar (solo modo de desarrollo) ----------
@@ -228,8 +232,14 @@ func (h *adminHandler) getStore(w http.ResponseWriter, r *http.Request) {
 		Slug: row.Slug, Name: row.Name, BusinessType: row.BusinessType, IsOpen: row.IsOpen,
 		AcceptsTips: row.AcceptsTips, HasPreparation: row.HasPreparation,
 		AcceptsCounter: row.AcceptsCounter, DefaultTaxBps: row.DefaultTaxBps,
+		AcceptsTransfer: row.AcceptsTransfer, PrepareBeforePayment: row.PrepareBeforePayment,
 	})
 }
+
+var (
+	errNoPaymentMethods = errors.New("transfer without active payment methods")
+	errStoreNotFound    = errors.New("store not found")
+)
 
 func (h *adminHandler) patchStore(w http.ResponseWriter, r *http.Request) {
 	id, ok := storeID(w, r)
@@ -238,12 +248,14 @@ func (h *adminHandler) patchStore(w http.ResponseWriter, r *http.Request) {
 	}
 	// slug y businessType no se editan: si llegan, se ignoran.
 	var in struct {
-		Name           *string `json:"name"`
-		IsOpen         *bool   `json:"isOpen"`
-		AcceptsTips    *bool   `json:"acceptsTips"`
-		HasPreparation *bool   `json:"hasPreparation"`
-		AcceptsCounter *bool   `json:"acceptsCounter"`
-		DefaultTaxBps  *int32  `json:"defaultTaxBps"`
+		Name                 *string `json:"name"`
+		IsOpen               *bool   `json:"isOpen"`
+		AcceptsTips          *bool   `json:"acceptsTips"`
+		HasPreparation       *bool   `json:"hasPreparation"`
+		AcceptsCounter       *bool   `json:"acceptsCounter"`
+		DefaultTaxBps        *int32  `json:"defaultTaxBps"`
+		AcceptsTransfer      *bool   `json:"acceptsTransfer"`
+		PrepareBeforePayment *bool   `json:"prepareBeforePayment"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
@@ -260,16 +272,59 @@ func (h *adminHandler) patchStore(w http.ResponseWriter, r *http.Request) {
 		invalid(w, "defaultTaxBps", "La tarifa de impuesto debe estar entre 0 % y 100 %.")
 		return
 	}
-	row, err := tenantdb.New(h.pool).UpdatePanelStore(r.Context(), tenantdb.UpdatePanelStoreParams{
-		ID: id, Name: in.Name, IsOpen: in.IsOpen, AcceptsTips: in.AcceptsTips,
-		HasPreparation: in.HasPreparation, AcceptsCounter: in.AcceptsCounter,
-		DefaultTaxBps: in.DefaultTaxBps,
+	var row tenantdb.UpdatePanelStoreRow
+	// En una transacción con la fila del local bloqueada: las opciones de
+	// pago se validan contra los medios activos sin carreras con el PUT.
+	err := db.WithTenant(r.Context(), h.pool, id, func(tx pgx.Tx) error {
+		ctx := r.Context()
+		q := tenantdb.New(tx)
+		opts, err := q.LockStorePaymentOptions(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errStoreNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock store: %w", err)
+		}
+		counter, transfer := opts.AcceptsCounter, opts.AcceptsTransfer
+		if in.AcceptsCounter != nil {
+			counter = *in.AcceptsCounter
+		}
+		if in.AcceptsTransfer != nil {
+			transfer = *in.AcceptsTransfer
+		}
+		if transfer {
+			active, err := q.CountActivePaymentMethods(ctx)
+			if err != nil {
+				return fmt.Errorf("count payment methods: %w", err)
+			}
+			if active == 0 {
+				return errNoPaymentMethods
+			}
+		}
+		if !counter && !transfer {
+			return errNoPaymentOption
+		}
+		row, err = q.UpdatePanelStore(ctx, tenantdb.UpdatePanelStoreParams{
+			ID: id, Name: in.Name, IsOpen: in.IsOpen, AcceptsTips: in.AcceptsTips,
+			HasPreparation: in.HasPreparation, AcceptsCounter: in.AcceptsCounter,
+			DefaultTaxBps: in.DefaultTaxBps, AcceptsTransfer: in.AcceptsTransfer,
+			PrepareBeforePayment: in.PrepareBeforePayment,
+		})
+		return err
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
+	switch {
+	case errors.Is(err, errStoreNotFound) || errors.Is(err, pgx.ErrNoRows):
 		httpx.WriteError(w, http.StatusUnauthorized, "NO_STORE", "No encontramos ese local.")
 		return
-	}
-	if err != nil {
+	case errors.Is(err, errNoPaymentMethods):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "NO_PAYMENT_METHODS",
+			"Para recibir transferencias, primero agrega una cuenta activa en «Medios de pago».")
+		return
+	case errors.Is(err, errNoPaymentOption):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "NO_PAYMENT_OPTION",
+			"Tu local necesita al menos una forma de cobrar: en caja o por transferencia.")
+		return
+	case err != nil:
 		h.internal(w, r, "update store", err)
 		return
 	}
@@ -277,5 +332,6 @@ func (h *adminHandler) patchStore(w http.ResponseWriter, r *http.Request) {
 		Slug: row.Slug, Name: row.Name, BusinessType: row.BusinessType, IsOpen: row.IsOpen,
 		AcceptsTips: row.AcceptsTips, HasPreparation: row.HasPreparation,
 		AcceptsCounter: row.AcceptsCounter, DefaultTaxBps: row.DefaultTaxBps,
+		AcceptsTransfer: row.AcceptsTransfer, PrepareBeforePayment: row.PrepareBeforePayment,
 	})
 }

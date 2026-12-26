@@ -41,6 +41,11 @@ func errTooManyPending() *apiError {
 		"Hay demasiados pedidos sin pagar en esta mesa. Pide ayuda en la caja.")
 }
 
+// errNewProof: llegó una captura que la caja no ha visto (contracts.md §6.4).
+func errNewProof() *apiError {
+	return newAPIError(http.StatusConflict, "NEW_PROOF", "Llegó una captura nueva. Revísala antes de responder.")
+}
+
 func errOrderNotFound() *apiError {
 	return newAPIError(http.StatusNotFound, "ORDER_NOT_FOUND", "No encontramos ese pedido.")
 }
@@ -56,6 +61,19 @@ func fromMachine(err error) error {
 		return newAPIError(http.StatusUnprocessableEntity, "REASON_REQUIRED", "Escribe el motivo de la cancelación.")
 	case errors.Is(err, ErrOrderNotFound):
 		return errOrderNotFound()
+	case errors.Is(err, ErrAlreadyPaid):
+		return newAPIError(http.StatusConflict, "ALREADY_PAID", "Este pedido ya está pagado.")
+	case errors.Is(err, ErrNotTransfer):
+		return newAPIError(http.StatusConflict, "NOT_TRANSFER", "Este pedido no es por transferencia.")
+	case errors.Is(err, ErrOrderClosed):
+		return newAPIError(http.StatusConflict, "ORDER_CLOSED", "Este pedido ya está cerrado.")
+	case errors.Is(err, ErrNothingToReject):
+		return newAPIError(http.StatusConflict, "NOTHING_TO_REJECT", "Este pedido no tiene un pago por revisar.")
+	case errors.Is(err, ErrClaimLimit):
+		return newAPIError(http.StatusConflict, "CLAIM_LIMIT", "Ya avisaste tu pago varias veces. Acércate a la caja.")
+	case errors.Is(err, ErrPrepayRequired):
+		return newAPIError(http.StatusConflict, "PREPAY_REQUIRED",
+			"Tu local pide el pago antes de preparar. Actívalo en Ajustes si quieres preparar sin pago.")
 	}
 	return err
 }

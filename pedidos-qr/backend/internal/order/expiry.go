@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"pedidos-qr/backend/internal/media"
 	"pedidos-qr/backend/internal/order/orderdb"
 	"pedidos-qr/backend/internal/platform/db"
 )
@@ -52,9 +53,11 @@ func ExpireDue(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) (int, 
 }
 
 // StartExpiryWorker arranca en goroutines la tarea que vence pedidos cada
-// 30 s y la de retención (borra nombres de clientes viejos) cada hora, y
+// 30 s y la de retención (borra nombres de clientes viejos, comprobantes de
+// más de 30 días y archivos de comprobantes de más de 30 días, tengan o no
+// fila) cada hora, y
 // vuelve de inmediato. Se detienen cuando ctx termina.
-func StartExpiryWorker(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) {
+func StartExpiryWorker(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger, proofs *media.Store) {
 	go func() {
 		t := time.NewTicker(RetentionInterval)
 		defer t.Stop()
@@ -67,6 +70,25 @@ func StartExpiryWorker(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger
 				log.ErrorContext(ctx, "retention worker", "error", err)
 			case n > 0:
 				log.InfoContext(ctx, "customer names scrubbed", "count", n)
+			}
+			if proofs != nil {
+				runCtx, cancel := context.WithTimeout(ctx, RetentionInterval/2)
+				n, err := PurgeOldProofs(runCtx, pool, proofs, log)
+				cancel()
+				switch {
+				case err != nil && ctx.Err() == nil:
+					log.ErrorContext(ctx, "proof retention", "error", err)
+				case n > 0:
+					log.InfoContext(ctx, "old payment proofs deleted", "count", n)
+				}
+				// Archivos sin fila (o con fila ya borrada) de más de 30 días.
+				swept, err := proofs.SweepOldProofs(ProofRetentionDays * 24 * time.Hour)
+				switch {
+				case err != nil:
+					log.ErrorContext(ctx, "proof file sweep", "error", err)
+				case swept > 0:
+					log.InfoContext(ctx, "old proof files swept", "count", swept)
+				}
 			}
 			select {
 			case <-ctx.Done():

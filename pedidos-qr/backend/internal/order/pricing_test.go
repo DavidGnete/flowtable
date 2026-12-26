@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"pedidos-qr/backend/internal/order/orderdb"
 )
 
 func TestRoundPeso(t *testing.T) {
@@ -105,6 +107,11 @@ func TestComputeRejects(t *testing.T) {
 	}
 }
 
+// counterFacts es un pedido en caja en el estado dado.
+func counterFacts(from Status, prep, paid bool) facts {
+	return facts{status: from, method: orderdb.PaymentMethodCounter, paid: paid, hasPreparation: prep}
+}
+
 func TestNextStateTable(t *testing.T) {
 	all := []Status{StatusAwaitingPayment, StatusReceived, StatusPreparing, StatusReady, StatusDelivered, StatusCancelled, StatusExpired}
 	type key struct {
@@ -113,81 +120,172 @@ func TestNextStateTable(t *testing.T) {
 		prep   bool
 		reason bool
 	}
-	// Lo permitido; todo lo demás debe dar TransitionError o ErrReasonRequired.
+	// Lo permitido (sin pagar); todo lo demás debe dar TransitionError o
+	// ErrReasonRequired.
 	allowed := map[key]Status{
-		{StatusAwaitingPayment, "pay", true, false}:       StatusReceived,
-		{StatusExpired, "pay", true, false}:               StatusReceived,
-		{StatusCancelled, "pay", true, false}:             StatusCancelled,
-		{StatusReceived, "preparing", true, false}:        StatusPreparing,
-		{StatusPreparing, "ready", true, false}:           StatusReady,
-		{StatusReady, "delivered", true, false}:           StatusDelivered,
-		{StatusReceived, "delivered", false, false}:       StatusDelivered,
-		{StatusPreparing, "ready", false, false}:          StatusReady,
-		{StatusReady, "delivered", false, false}:          StatusDelivered,
-		{StatusAwaitingPayment, "cancelled", true, false}: StatusCancelled,
+		{StatusReceived, "preparing", true, false}:  StatusPreparing,
+		{StatusPreparing, "ready", true, false}:     StatusReady,
+		{StatusReady, "delivered", true, false}:     StatusDelivered,
+		{StatusReceived, "delivered", false, false}: StatusDelivered,
+		{StatusPreparing, "ready", false, false}:    StatusReady,
+		{StatusReady, "delivered", false, false}:    StatusDelivered,
 	}
 	for _, prep := range []bool{true, false} {
-		for _, st := range []Status{StatusReceived, StatusPreparing, StatusReady, StatusAwaitingPayment} {
+		// Entregado sin pagar se puede cancelar con motivo ("No pagó").
+		for _, st := range []Status{StatusReceived, StatusPreparing, StatusReady, StatusAwaitingPayment, StatusDelivered} {
 			allowed[key{st, "cancelled", prep, true}] = StatusCancelled
 		}
 		allowed[key{StatusAwaitingPayment, "cancelled", prep, false}] = StatusCancelled
-		allowed[key{StatusAwaitingPayment, "pay", false, false}] = StatusReceived
-		allowed[key{StatusExpired, "pay", false, false}] = StatusReceived
-		allowed[key{StatusCancelled, "pay", false, false}] = StatusCancelled
+		allowed[key{StatusAwaitingPayment, "pay", prep, false}] = StatusReceived
+		allowed[key{StatusExpired, "pay", prep, false}] = StatusReceived
+		allowed[key{StatusCancelled, "pay", prep, false}] = StatusCancelled
+		// Preparado o entregado sin pagar: se registra el pago, el estado sigue.
+		for _, st := range []Status{StatusReceived, StatusPreparing, StatusReady, StatusDelivered} {
+			allowed[key{st, "pay", prep, false}] = st
+		}
 	}
 
-	for _, from := range all {
-		for _, prep := range []bool{true, false} {
-			for _, withReason := range []bool{false, true} {
-				reason := ""
-				if withReason {
-					reason = "cliente se fue"
-				}
-				events := map[string]Event{"pay": PaymentApproved(nil, "")}
-				for _, to := range all {
-					events[string(to)] = MoveTo(to, reason, nil)
-				}
-				for name, ev := range events {
-					if name == "pay" && withReason {
-						continue
+	for _, paid := range []bool{false, true} {
+		for _, from := range all {
+			for _, prep := range []bool{true, false} {
+				for _, withReason := range []bool{false, true} {
+					reason := ""
+					if withReason {
+						reason = "cliente se fue"
 					}
-					got, late, err := next(from, ev, prep, false)
-					want, ok := allowed[key{from, name, prep, withReason && name == "cancelled"}]
-					if ok {
-						if err != nil || got != want {
-							t.Errorf("%s --%s (prep=%v, motivo=%v)--> %s, %v; want %s", from, name, prep, withReason, got, err, want)
-						}
-						if late != (from == StatusExpired && name == "pay") {
-							t.Errorf("%s --%s--> latePayment = %v", from, name, late)
-						}
-						continue
+					events := map[string]Event{"pay": PaymentApproved(nil, "")}
+					for _, to := range all {
+						events[string(to)] = MoveTo(to, reason, nil)
 					}
-					needsReason := name == "cancelled" && !withReason &&
-						(from == StatusReceived || from == StatusPreparing || from == StatusReady)
-					var te *TransitionError
-					switch {
-					case needsReason && !errors.Is(err, ErrReasonRequired):
-						t.Errorf("%s -> cancelled sin motivo: err = %v, want ErrReasonRequired", from, err)
-					case !needsReason && !errors.As(err, &te):
-						t.Errorf("%s --%s (prep=%v)--> %s, err = %v; want TransitionError", from, name, prep, got, err)
+					for name, ev := range events {
+						if name == "pay" && withReason {
+							continue
+						}
+						got, late, err := next(counterFacts(from, prep, paid), ev)
+						if paid && name == "pay" {
+							if !errors.Is(err, ErrAlreadyPaid) {
+								t.Errorf("%s pagado --pay--> err = %v, want ErrAlreadyPaid", from, err)
+							}
+							continue
+						}
+						want, ok := allowed[key{from, name, prep, withReason && name == "cancelled"}]
+						if paid && from == StatusDelivered && name == "cancelled" {
+							ok = false // entregado y pagado: ya terminó
+						}
+						if ok {
+							if err != nil || got != want {
+								t.Errorf("%s --%s (prep=%v, motivo=%v, pagado=%v)--> %s, %v; want %s", from, name, prep, withReason, paid, got, err, want)
+							}
+							if late != (from == StatusExpired && name == "pay") {
+								t.Errorf("%s --%s--> latePayment = %v", from, name, late)
+							}
+							continue
+						}
+						needsReason := name == "cancelled" && !withReason &&
+							(from == StatusReceived || from == StatusPreparing || from == StatusReady ||
+								(from == StatusDelivered && !paid))
+						var te *TransitionError
+						switch {
+						case needsReason && !errors.Is(err, ErrReasonRequired):
+							t.Errorf("%s -> cancelled sin motivo: err = %v, want ErrReasonRequired", from, err)
+						case !needsReason && !errors.As(err, &te):
+							t.Errorf("%s --%s (prep=%v, pagado=%v)--> %s, err = %v; want TransitionError", from, name, prep, paid, got, err)
+						}
 					}
 				}
 			}
 		}
 	}
 
-	// Vencer: solo awaiting_payment con el plazo cumplido.
-	if to, _, err := next(StatusAwaitingPayment, Expire(), true, true); err != nil || to != StatusExpired {
+	// Vencer: solo awaiting_payment con el plazo cumplido y sin "Ya pagué".
+	expiring := facts{status: StatusAwaitingPayment, method: orderdb.PaymentMethodTransfer, pastExpiry: true}
+	if to, _, err := next(expiring, Expire()); err != nil || to != StatusExpired {
 		t.Errorf("vencer = %s, %v", to, err)
 	}
+	expiring.claimed = true
+	if _, _, err := next(expiring, Expire()); err == nil {
+		t.Error("venció un pedido con \"Ya pagué\" sin revisar")
+	}
 	for _, from := range all {
-		if _, _, err := next(from, Expire(), true, false); err == nil {
+		if _, _, err := next(facts{status: from}, Expire()); err == nil {
 			t.Errorf("%s: venció antes del plazo", from)
 		}
 		if from != StatusAwaitingPayment {
-			if _, _, err := next(from, Expire(), true, true); err == nil {
+			if _, _, err := next(facts{status: from, pastExpiry: true}, Expire()); err == nil {
 				t.Errorf("%s: venció sin estar por cobrar", from)
 			}
+		}
+	}
+}
+
+func TestNextPaymentEvents(t *testing.T) {
+	all := []Status{StatusAwaitingPayment, StatusReceived, StatusPreparing, StatusReady, StatusDelivered, StatusCancelled, StatusExpired}
+	transfer := func(from Status) facts {
+		return facts{status: from, method: orderdb.PaymentMethodTransfer}
+	}
+
+	// Aceptar sin pago: solo awaiting_payment y con la opción del local.
+	for _, from := range all {
+		f := transfer(from)
+		if _, _, err := next(f, AcceptUnpaid(nil)); !errors.Is(err, ErrPrepayRequired) {
+			t.Errorf("%s sin la opción: err = %v, want ErrPrepayRequired", from, err)
+		}
+		f.prepareBeforePayment = true
+		to, late, err := next(f, AcceptUnpaid(nil))
+		if from == StatusAwaitingPayment {
+			if err != nil || to != StatusReceived || late {
+				t.Errorf("aceptar sin pago = %s %v %v", to, late, err)
+			}
+			continue
+		}
+		var te *TransitionError
+		if !errors.As(err, &te) {
+			t.Errorf("%s: aceptar sin pago err = %v, want TransitionError", from, err)
+		}
+	}
+	online := facts{status: StatusAwaitingPayment, method: orderdb.PaymentMethodOnline, prepareBeforePayment: true}
+	if _, _, err := next(online, AcceptUnpaid(nil)); err == nil {
+		t.Error("un pedido en línea sin pagar no se acepta sin pago")
+	}
+
+	// "Ya pagué": transfer, sin pagar, no cancelado. No cambia el estado.
+	for _, from := range all {
+		to, _, err := next(transfer(from), PaymentClaimed())
+		if from == StatusCancelled {
+			if !errors.Is(err, ErrOrderClosed) {
+				t.Errorf("reclamar cancelado: err = %v", err)
+			}
+			continue
+		}
+		if err != nil || to != from {
+			t.Errorf("reclamar desde %s = %s, %v", from, to, err)
+		}
+	}
+	if _, _, err := next(counterFacts(StatusAwaitingPayment, true, false), PaymentClaimed()); !errors.Is(err, ErrNotTransfer) {
+		t.Errorf("reclamar en caja: err = %v", err)
+	}
+	paid := transfer(StatusReceived)
+	paid.paid = true
+	if _, _, err := next(paid, PaymentClaimed()); !errors.Is(err, ErrAlreadyPaid) {
+		t.Errorf("reclamar pagado: err = %v", err)
+	}
+
+	// "No llegó": solo transfer sin pagar con "Ya pagué".
+	claimed := transfer(StatusAwaitingPayment)
+	claimed.claimed = true
+	if to, _, err := next(claimed, PaymentRejected("no aparece", nil)); err != nil || to != StatusAwaitingPayment {
+		t.Errorf("rechazar = %s, %v", to, err)
+	}
+	if _, _, err := next(claimed, PaymentRejected("", nil)); !errors.Is(err, ErrReasonRequired) {
+		t.Errorf("rechazar sin motivo: err = %v", err)
+	}
+	for name, f := range map[string]facts{
+		"sin reclamar": transfer(StatusAwaitingPayment),
+		"pagado":       {status: StatusReceived, method: orderdb.PaymentMethodTransfer, paid: true, claimed: true},
+		"en caja":      {status: StatusAwaitingPayment, method: orderdb.PaymentMethodCounter, claimed: true},
+	} {
+		if _, _, err := next(f, PaymentRejected("x", nil)); !errors.Is(err, ErrNothingToReject) {
+			t.Errorf("rechazar %s: err = %v, want ErrNothingToReject", name, err)
 		}
 	}
 }

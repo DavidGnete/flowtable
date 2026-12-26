@@ -22,7 +22,7 @@ else
 RACE ?= -race
 endif
 
-.PHONY: dev down db migrate migrate-test test test-go test-web lint lint-go lint-web sqlc sqlc-check seed web-install smoke check-env
+.PHONY: dev down db migrate migrate-test test test-go test-web lint lint-go lint-web sqlc sqlc-check seed web-install smoke load-abuse load-capacity check-env
 
 # .env.dev guarda la URL base de los QR (IP de tu red si WEB_BIND=0.0.0.0).
 dev: check-env
@@ -75,6 +75,17 @@ seed: migrate
 # make smoke: recorre el flujo completo contra la app en marcha (make dev).
 smoke:
 	cd backend && go run ./cmd/smoke -base http://localhost:3000
+
+# make load-abuse: un atacante desde una sola IP; los límites deben frenarlo
+#   sin que la app se caiga (corre con la app normal de make dev).
+# make load-capacity: sube usuarios por etapas hasta que algo falle. Necesita
+#   la API con LOAD_TEST=true (ver docs/PRUEBAS-DE-CARGA.md).
+# Opciones extra: make load-capacity ARGS="-stages 10,50,100 -stage 20s"
+load-abuse:
+	cd backend && go run ./cmd/load -mode abuse -base http://localhost:3000 $(ARGS)
+
+load-capacity:
+	cd backend && go run ./cmd/load -mode capacity -base http://localhost:3000 $(ARGS)
 
 # Sin regla para el archivo .env: así -include .env no intenta crearlo y
 # los comandos que no usan la base (lint, sqlc) funcionan sin él.

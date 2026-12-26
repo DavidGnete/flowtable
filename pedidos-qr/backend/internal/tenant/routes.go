@@ -30,6 +30,7 @@ func StoreRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger) {
 //	PATCH     /service-points/{id}
 //	POST      /service-points/{id}/regenerate
 //	GET       /service-points/{id}/qr.png
+//	GET/PUT   /payment-methods
 //
 // publicBaseURL (sin "/" final) arma la URL de cada QR: publicBaseURL + "/m/" + token.
 func PanelRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger, publicBaseURL string) {
@@ -47,4 +48,6 @@ func PanelRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger, publicBaseU
 	r.Patch("/service-points/{id}", h.patchPoint)
 	r.Post("/service-points/{id}/regenerate", h.regeneratePoint)
 	r.Get("/service-points/{id}/qr.png", h.pointQR)
+	r.Get("/payment-methods", h.getPaymentMethods)
+	r.Put("/payment-methods", h.putPaymentMethods)
 }

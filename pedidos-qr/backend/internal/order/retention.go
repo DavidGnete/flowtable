@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"pedidos-qr/backend/internal/media"
 	"pedidos-qr/backend/internal/order/orderdb"
 	"pedidos-qr/backend/internal/platform/db"
 )
@@ -33,8 +34,9 @@ const (
 
 // PublicStreamAllowed dice si el cliente puede abrir (o seguir con) el stream
 // público de un pedido: existe, es de los últimos TrackingMaxAgeDays días y no
-// terminó (entregado o cancelado; vencido solo hasta lateStreamMinutes después
-// de vencer, por el pago tardío). storeID y orderID salen de
+// terminó (cancelado, o entregado y pagado; vencido solo hasta
+// lateStreamMinutes después de vencer, por el pago tardío, o mientras tenga un
+// "Ya pagué" sin revisar). storeID y orderID salen de
 // tenant.ResolveTracking.
 func PublicStreamAllowed(ctx context.Context, pool db.Beginner, storeID, orderID uuid.UUID) (bool, error) {
 	var allowed bool
@@ -49,10 +51,14 @@ func PublicStreamAllowed(ctx context.Context, pool db.Beginner, storeID, orderID
 			return fmt.Errorf("stream state: %w", err)
 		}
 		switch st.Status {
-		case StatusDelivered, StatusCancelled:
+		case StatusCancelled:
 			allowed = false
+		case StatusDelivered:
+			// Entregado sin pagar: aún falta cobrarlo (contracts.md §6.2).
+			allowed = st.Recent && !st.Paid
 		case StatusExpired:
-			allowed = st.Recent && st.RecentlyExpired
+			// Pago tardío posible, o "Ya pagué" esperando revisión.
+			allowed = st.Recent && (st.RecentlyExpired || (st.PaymentClaimed && !st.Paid))
 		default:
 			allowed = st.Recent
 		}
@@ -93,6 +99,68 @@ func ScrubCustomerNames(ctx context.Context, pool interface {
 			}
 			total += n
 			if n < scrubBatch {
+				break
+			}
+		}
+	}
+	return total, nil
+}
+
+// Retención de comprobantes de pago (contracts.md §6.2): tienen datos
+// personales y se borran a los ProofRetentionDays días.
+const (
+	ProofRetentionDays = 30
+	proofPurgeBatch    = 200
+)
+
+// PurgeOldProofs borra los comprobantes de más de ProofRetentionDays días,
+// local por local (stores_with_old_proofs()): primero el archivo y luego la
+// fila. Si borrar el archivo falla, la fila se queda para reintentar en la
+// próxima pasada. Devuelve cuántos borró.
+func PurgeOldProofs(ctx context.Context, pool interface {
+	db.Beginner
+	orderdb.DBTX
+}, proofs *media.Store, log *slog.Logger,
+) (int, error) {
+	stores, err := orderdb.New(pool).StoresWithOldProofs(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("stores with old proofs: %w", err)
+	}
+	total := 0
+	for _, storeID := range stores {
+		for {
+			n, failed := 0, 0
+			err := db.WithTenant(ctx, pool, storeID, func(tx pgx.Tx) error {
+				q := orderdb.New(tx)
+				rows, err := q.ListOldProofs(ctx, orderdb.ListOldProofsParams{
+					MaxAgeDays: ProofRetentionDays, BatchSize: proofPurgeBatch,
+				})
+				if err != nil {
+					return fmt.Errorf("list old proofs: %w", err)
+				}
+				for _, p := range rows {
+					if err := proofs.DeleteProof(p.ImageKey); err != nil {
+						failed++
+						log.ErrorContext(ctx, "delete proof file", "store_id", storeID, "proof_id", p.ID, "error", err)
+						continue
+					}
+					if err := q.DeleteProofRow(ctx, p.ID); err != nil {
+						return fmt.Errorf("delete proof row: %w", err)
+					}
+					n++
+				}
+				return nil
+			})
+			if err != nil {
+				if ctx.Err() != nil {
+					return total, ctx.Err()
+				}
+				log.ErrorContext(ctx, "purge old proofs", "store_id", storeID, "error", err)
+				break
+			}
+			total += n
+			// Lote incompleto, o con fallas (no se reintentan en esta pasada).
+			if n+failed < proofPurgeBatch || failed > 0 {
 				break
 			}
 		}

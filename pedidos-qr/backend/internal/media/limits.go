@@ -21,14 +21,22 @@ const (
 	defaultDecodeWait = 10 * time.Second
 	// maxUploadsPerMinute: subidas por local y por minuto.
 	maxUploadsPerMinute = 30
+	// maxProofUploadsPerMinute: capturas de pago por local y por minuto. Es
+	// un cupo aparte del de las fotos del panel: los clientes no pueden
+	// dejar al dueño sin poder subir fotos (contracts.md §6.4).
+	maxProofUploadsPerMinute = 30
 )
+
+// ErrRateLimited: el local superó su cupo de subidas por minuto (la API
+// responde 429 RATE_LIMITED).
+var ErrRateLimited = errors.New("media: too many uploads")
 
 // ErrImageTooBig indica una imagen con demasiados píxeles (o que ocuparía
 // demasiada memoria al decodificarla).
 var ErrImageTooBig = errors.New("media: image too big")
 
-// errBusy: no hubo cupo de decodificación a tiempo.
-var errBusy = errors.New("media: busy")
+// ErrBusy: no hubo cupo de decodificación a tiempo (la API responde 503 BUSY).
+var ErrBusy = errors.New("media: busy")
 
 // decodeSlots es el semáforo global de decodificaciones.
 var decodeSlots = make(chan struct{}, maxConcurrentDecodes)
@@ -40,7 +48,7 @@ func acquireDecode(ctx context.Context) (func(), error) {
 	case decodeSlots <- struct{}{}:
 		return func() { <-decodeSlots }, nil
 	case <-ctx.Done():
-		return nil, errBusy
+		return nil, ErrBusy
 	}
 }
 

@@ -16,6 +16,10 @@ export type Store = {
   acceptsTips: boolean;
   hasPreparation: boolean;
   acceptsCounter: boolean;
+  /** Recibe transferencias (contracts.md §6.1). Exige al menos un medio activo. */
+  acceptsTransfer: boolean;
+  /** La cocina puede preparar antes de que la caja confirme el pago. */
+  prepareBeforePayment: boolean;
   defaultTaxBps: number;
 };
 
@@ -119,8 +123,12 @@ export type BoardOrder = {
   pointKind: string;
   fulfillment: Fulfillment;
   customerName: string;
-  paymentMethod: "counter" | "online";
+  paymentMethod: OrderPaymentMethod;
   paid: boolean;
+  /** El cliente tocó "Ya pagué" y nadie lo ha revisado. */
+  paymentClaimed: boolean;
+  /** Capturas del pago, la más nueva primero (máx. 3). */
+  proofs: Proof[];
   latePayment: boolean;
   verifyAge: boolean;
   items: OrderItem[];
@@ -133,5 +141,47 @@ export type BoardOrder = {
 export type Board = {
   orders: BoardOrder[];
   hasPreparation: boolean;
+  /** El local deja preparar sin pago (botón "Preparar sin pago"). */
+  prepareBeforePayment: boolean;
   serverTime: string;
 };
+
+export type OrderPaymentMethod = "counter" | "transfer" | "online";
+
+export type Proof = {
+  id: string;
+  status: "pending" | "accepted" | "rejected";
+  createdAt: string;
+  /** Otro pedido del local con la misma captura (o casi igual). */
+  duplicateOfNumber: number | null;
+  /**
+   * exact: misma imagen (sha256); similar: parecida (dHash). null si no se
+   * repite (contracts.md §6.4). `normalizeProof` lo completa si no llega.
+   */
+  duplicateKind: DuplicateKind | null;
+};
+
+export type DuplicateKind = "exact" | "similar";
+
+/** Nombre del contrato (contracts.md §6.4). */
+export type BoardProof = Proof;
+
+// Medios de pago del local (contracts.md §6.1).
+
+export type PaymentProvider = "bancolombia" | "nequi" | "nu";
+export type AccountType = "savings" | "checking" | "phone" | "key";
+
+export type PaymentMethod = {
+  id: string;
+  provider: PaymentProvider;
+  accountType: AccountType;
+  accountNumber: string;
+  holderName: string;
+  qrImageKey: string | null;
+  note: string;
+  isActive: boolean;
+};
+
+export type PaymentMethodInput = Omit<PaymentMethod, "id"> & { id?: string };
+
+export type PaymentMethods = { methods: PaymentMethod[]; updatedAt: string | null };

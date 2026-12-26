@@ -61,7 +61,9 @@ func newEnv(t *testing.T) *env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	s := newService(app, log)
-	s.limiter = newRateLimiter(10_000, time.Minute)             // el límite se prueba aparte
+	s.limiter = newRateLimiter(10_000, time.Minute) // el límite se prueba aparte
+	s.claimIPLimiter = newRateLimiter(10_000, time.Minute)
+	s.claimOrderLimiter = newRateLimiter(10_000, time.Minute)
 	s.maxPendingPerPoint, s.maxPendingPerStore = 10_000, 10_000 // los topes también
 	pub := chi.NewRouter()
 	s.publicRoutes(pub)

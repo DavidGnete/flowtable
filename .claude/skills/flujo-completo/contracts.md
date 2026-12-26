@@ -365,3 +365,255 @@ Tema: `logoKey` y `coverKey` (opcionales; `null` para quitar) en `PUT /panel/the
 Caja (agente `polish`):
 - `BoardOrder` tiene además `servicePointId: string`.
 - `POST /panel/orders/discard-pending` con `{"servicePointId"}` → 200 `{"cancelled": n}`. Cancela, por la máquina de estados y con motivo "Descartado desde la caja", los pedidos de ese punto en `awaiting_payment`, pago en caja y sin pagar. Errores: 404 `POINT_NOT_FOUND` (otro local o inexistente), 400 `INVALID_REQUEST`, 401 `NO_STORE`.
+
+## 6. Pago por transferencia con comprobante (fase "pagos")
+
+Decisión del dueño del producto: en vez de una pasarela, el cliente transfiere
+**directo al local** (Bancolombia, Nequi o Nu) y, si quiere, sube la captura.
+La plataforma nunca recibe el dinero (regla 5). **El comprobante no confirma
+nada: confirma una persona del local** después de ver el dinero en su app del
+banco (regla 3, ver CLAUDE.md). Todo es opcional por local: el pago en caja
+sigue igual.
+
+Migración `00004_transfer_payments.sql` (ya aplicada en desarrollo y pruebas):
+`payment_method` tiene `transfer`; `stores.accepts_transfer`,
+`stores.prepare_before_payment`; `orders.payment_claimed_at`,
+`orders.payment_rejected_at`, `orders.payment_rejected_reason`; tablas
+`store_payment_methods` y `payment_proofs` (con RLS); enum `proof_status`;
+`stores_with_expired_orders()` ya ignora pedidos con `payment_claimed_at`;
+`stores_with_old_proofs()` para la retención; índice `order_events_order_idx`.
+
+### 6.1 Local (agente `pay-owner-backend`)
+
+`Store` agrega (y `PATCH /panel/store` acepta):
+```ts
+acceptsTransfer: boolean;      // por defecto false
+prepareBeforePayment: boolean; // por defecto false: la cocina espera el pago
+```
+- `acceptsTransfer: true` sin ningún medio activo: 422 `NO_PAYMENT_METHODS`.
+- `acceptsCounter` y `acceptsTransfer` los dos en false: 422 `NO_PAYMENT_OPTION`.
+- `tenant.PublicStore` (catálogo y pedidos) ya trae `acceptsTransfer` y
+  `prepareBeforePayment` (lo hizo el coordinador). El catálogo **no** trae los
+  datos de las cuentas: llegan en el seguimiento.
+
+Medios de pago del local:
+
+| Método y ruta | Cuerpo | Respuesta |
+|---|---|---|
+| `GET /panel/payment-methods` | | `{"methods": [PaymentMethod], "updatedAt": string \| null}` |
+| `PUT /panel/payment-methods` | `{"methods": [PaymentMethodInput]}` | lo mismo que el GET |
+
+```ts
+type PaymentMethod = {
+  id: string;
+  provider: "bancolombia" | "nequi" | "nu";
+  accountType: "savings" | "checking" | "phone" | "key"; // ahorros, corriente, celular, llave Bre-B
+  accountNumber: string;   // normalizado (sin espacios ni guiones salvo en llaves)
+  holderName: string;      // 1..80, "A nombre de …"
+  qrImageKey: string | null; // de POST /panel/images (público a propósito)
+  note: string;            // 0..140, p. ej. "Escribe tu número de pedido"
+  isActive: boolean;
+}
+type PaymentMethodInput = Omit<PaymentMethod, "id"> & { id?: string }; // id: actualizar; sin id: nuevo
+```
+- `PUT` **reemplaza** la lista completa, en el orden recibido (posición), en
+  una transacción. Máximo 5. Los que no vienen se borran.
+- Tipos permitidos: `bancolombia`: savings, checking, key; `nequi`: phone, key;
+  `nu`: savings, key.
+- Validación: `savings`/`checking`: solo dígitos, 6 a 20 (se quitan espacios y
+  guiones); `phone`: 10 dígitos que empiezan por 3 (se quitan espacios, guiones
+  y un `+57` inicial); `key` (llave Bre-B): 3 a 60 caracteres de
+  `[A-Za-z0-9@._+-]`, sin espacios. Errores: 422 `VALIDATION_ERROR` con
+  `details: {"index": n, "field": "accountNumber"|"holderName"|"accountType"|"note"}`.
+- `qrImageKey` de otro local o inválida: 422 `INVALID_IMAGE_KEY` (usa `media.KeyAllowedFor`).
+- Si después del PUT no queda ningún medio activo, `accepts_transfer` pasa a
+  false en la misma transacción.
+- `updated_at` de una fila solo cambia si cambió algún valor. `updatedAt` de la
+  respuesta = el más reciente (o el de un borrado). El panel avisa si es de las
+  últimas 24 h (protección contra cambio de cuenta; el login llega después).
+
+Comprobantes en `internal/media/proof.go` (firmas fijadas, hoy stubs):
+`SaveProof(storeID, data) (ProofImage{Key, SHA256, DHash}, error)`,
+`OpenProof(storeID, key) (io.ReadCloser, error)`, `DeleteProof(key) error`,
+`HammingDistance(a, b) int`, `ErrProofNotFound`. Exporta `ErrBusy` (hoy
+`errBusy`) para que `order` responda 503. Llaves
+`private/proofs/<storeID>/<uuid>.jpg`; el GET público de imágenes **nunca**
+las sirve (agrega una prueba). Recodifica a JPEG, lado máximo 1600 px, sin
+metadatos. `DHash`: difference hash 8×8 en escala de grises.
+
+### 6.2 Pedidos (agente `pay-orders-backend`)
+
+Firmas ya cambiadas por el coordinador: `order.PublicRoutes(r, pool, log, proofs *media.Store)`,
+`order.PanelRoutes(r, pool, log, proofs)`, `order.StartExpiryWorker(ctx, pool, log, proofs)`.
+
+**Crear pedido:** `paymentMethod: "transfer"` se acepta si el local tiene
+`acceptsTransfer`; si no, 422 `PAYMENT_METHOD_UNAVAILABLE`. Mismo vencimiento
+(20 min) y mismos topes que en caja.
+
+**Seguimiento** (`Tracking`) agrega:
+```ts
+paymentMethod: "counter" | "transfer" | "online";
+paid: boolean;
+paymentClaimed: boolean;           // dijo "Ya pagué" y nadie lo ha revisado
+paymentRejection: { reason: string; at: string } | null; // último "No llegó"; se limpia al volver a reclamar
+proofsLeft: number;                // 3 − comprobantes subidos
+transfer: {                         // solo transfer y sin pagar; si no, null
+  reference: string;               // "Pedido 23"
+  methods: { provider; accountType; accountNumber; holderName; qrImageKey; note }[]; // activos, en orden
+} | null;
+```
+
+**"Ya pagué":** `POST /public/orders/{trackingToken}/payment-claim`,
+`multipart/form-data` con el campo `file` **opcional** (la captura). Responde
+200 `Tracking`.
+- Solo `transfer` (si no, 409 `NOT_TRANSFER`), sin pagar (409 `ALREADY_PAID`),
+  y no `cancelled` (409 `ORDER_CLOSED`). En `expired` sí se acepta (la caja
+  puede confirmarlo como pago tardío).
+- Con `file`: máximo 3 por pedido (409 `PROOF_LIMIT`); `media.SaveProof`;
+  fila `payment_proofs` `pending`. Errores de imagen como en el panel:
+  422 `INVALID_IMAGE`, 413 `IMAGE_TOO_LARGE`, 422 `IMAGE_TOO_MANY_PIXELS`, 503 `BUSY`.
+- Marca `payment_claimed_at = now()` y limpia `payment_rejected_*`.
+- Límite: 10 por minuto por IP y 5 por minuto por pedido: 429 `RATE_LIMITED`.
+- `pg_notify` como cualquier cambio (la caja y el seguimiento se actualizan).
+  Registra en `order_events` con `from_status = to_status = estado actual` y
+  `reason` = `payment_claimed`. Lo mismo, con su `reason`, para
+  `payment_rejected` y `payment_recorded` (pago registrado sin cambio de estado).
+
+**Tablero** (`BoardOrder`) agrega:
+```ts
+paymentMethod: "counter" | "transfer" | "online";
+paymentClaimed: boolean;
+proofs: { id: string; status: "pending"|"accepted"|"rejected"; createdAt: string;
+          duplicateOfNumber: number | null }[]; // más nuevo primero, máx. 3
+```
+y la respuesta agrega `prepareBeforePayment: boolean`. El tablero además
+incluye: pedidos **entregados sin pagar** (sin límite de tiempo, hasta que se
+paguen o se cierren) y **vencidos con "Ya pagué"** sin revisar (últimas 24 h).
+`duplicateOfNumber`: el número de otro pedido del mismo local, de los últimos
+30 días, con un comprobante de igual `sha256` o `HammingDistance(dhash) <= 6`.
+
+Ver la captura: `GET /panel/orders/{id}/proofs/{proofId}` → `image/jpeg`,
+`Cache-Control: private, no-store`; de otro pedido o local: 404 `PROOF_NOT_FOUND`.
+
+**Acciones de caja nuevas:**
+
+| Método y ruta | Cuerpo | Qué hace |
+|---|---|---|
+| `POST /panel/orders/{id}/confirm-payment` | | Generaliza `confirm-cash` (que queda como alias). `counter` o `transfer`, sin pagar. Desde `awaiting_payment`/`expired`: evento pago aprobado (→ `received`; desde `expired` marca `latePayment`). Desde `received`/`preparing`/`ready`/`delivered` sin pagar: registra el pago sin cambiar el estado. Comprobantes `pending` → `accepted`. Pago con referencia `counter-<id>` o `transfer-<id>`. 409 `ALREADY_PAID`. |
+| `POST /panel/orders/{id}/reject-payment` | `{"reason"}` (1..200, obligatorio: 422 `REASON_REQUIRED`) | Solo `transfer` sin pagar con `paymentClaimed` (si no, 409 `NOTHING_TO_REJECT`). Comprobantes `pending` → `rejected` con el motivo; `payment_claimed_at = NULL`; guarda `payment_rejected_*`. Si está en `awaiting_payment`: `expires_at = greatest(expires_at, now() + 10 min)`. |
+| `POST /panel/orders/{id}/accept-unpaid` | | Solo si el local tiene `prepareBeforePayment` (si no, 409 `PREPAY_REQUIRED`). `awaiting_payment` → `received` **sin pagar**. |
+
+Las tres responden `BoardOrder`. `discard-pending` también descarta pedidos
+`transfer` sin "Ya pagué".
+
+**Máquina de estados**, filas nuevas:
+
+| Desde | Evento o destino | Hacia | Condición |
+|---|---|---|---|
+| awaiting_payment | aceptar sin pago | received | `prepare_before_payment`; `paid_at` sigue NULL |
+| received, preparing, ready, delivered | pago aprobado | (el mismo) | sin pagar; registra `paid_at` |
+| delivered | cancelled | cancelled | sin pagar y con motivo ("No pagó") |
+
+Vencimiento: no vence un pedido con `payment_claimed_at`. Topes de pendientes:
+cuentan todos los `awaiting_payment` (con o sin "Ya pagué").
+
+Seguimiento en vivo (`order.PublicStreamAllowed`): también se puede seguir un
+pedido `delivered` **sin pagar** y un `expired` con "Ya pagué".
+
+**Retención:** en la tarea horaria, por cada local de
+`stores_with_old_proofs()`: borra el archivo (`DeleteProof`) y luego la fila
+de los comprobantes de más de 30 días. Si borrar el archivo falla, deja la
+fila para reintentar.
+
+### 6.3 Pantallas
+
+**Panel (agente `pay-panel-web`):**
+- **Ajustes → "Cómo te pagan"**: interruptores "Pago en caja" (`acceptsCounter`)
+  y "Transferencia" (`acceptsTransfer`; si no hay medios, abre el formulario);
+  lista de medios (tarjeta por medio: banco, tipo, número, titular, QR
+  opcional subido con `POST /panel/images`, nota; agregar hasta 5, editar,
+  quitar, activar); vista previa "Así lo verá tu cliente"; aviso si
+  `updatedAt` es de las últimas 24 h ("Cambiaste tus datos de pago hace 5 min");
+  interruptor "Preparar antes de confirmar el pago" (`prepareBeforePayment`),
+  con ayuda: "Útil si tus clientes pagan al final".
+- **Guía `empezar`**: en el paso de abrir, un bloque corto "¿Cómo te pagan?"
+  (en caja ya viene activo; enlace para agregar transferencia en Ajustes).
+- **Caja**: insignias "Efectivo"/"Transferencia", "Ya pagó · por verificar"
+  (`paymentClaimed`), "Sin pagar" (después de recibido). Comprobante: miniatura
+  (se pide con `fetch` y `X-Store-Slug`, se muestra como blob URL: `<img src>`
+  no puede mandar el encabezado); al tocarla, vista grande con "Busca $45.000 ·
+  Pedido 23" y el aviso "Este comprobante ya se usó en el pedido #12".
+  Botones: "Pago recibido · $X" (`confirm-payment`), "No llegó" (pide motivo;
+  solo con `paymentClaimed`), "Preparar sin pago" (`accept-unpaid`, solo con
+  `prepareBeforePayment`). Entregados sin pagar se ven aparte ("Por cobrar")
+  con "Pago recibido" y, en el menú, "No pagó" (cancela con motivo). Sonido y
+  resalte cuando llega un "Ya pagué", igual que un pedido nuevo.
+
+**Cliente (agente `pay-customer-web`):**
+- **Checkout**: si el local acepta las dos, elegir "Pagar en caja" o
+  "Transferencia (Bancolombia, Nequi, Nu)"; si solo una, ya viene elegida.
+  Botón "Pedir y pagar en caja · $X" o "Pedir y pagar por transferencia · $X".
+- **Seguimiento con `transfer` sin pagar**: "Transfiere $45.000" con botón
+  Copiar; una tarjeta por medio (banco, tipo, número con Copiar, "A nombre de
+  …", nota, QR con "Descargar"); "En la descripción escribe: Pedido 23" con
+  Copiar; "Abre tu app, paga y vuelve aquí". Botón **"Ya pagué"** → hoja
+  "Sube la captura (opcional)" con "Enviar" y "Enviar sin captura".
+  Recordatorio: el cliente **no puede escanear un QR en su propia pantalla**;
+  lo principal es copiar el número.
+- Con `paymentClaimed`: "Estamos verificando tu pago" (sin cuenta regresiva) y
+  "Subir otra captura" si `proofsLeft > 0`. Con `paymentRejection`: "El local
+  no encontró tu pago: {motivo}. Revisa y vuelve a intentarlo, o paga en la
+  caja", y otra vez "Ya pagué".
+- Pedido en preparación **sin pagar** (local con `prepareBeforePayment`):
+  avance normal y un bloque "Pendiente de pago" (los datos de transferencia,
+  o "Paga en la caja al final" si es en caja).
+- `useEventStream`: `url = null` solo con `cancelled`, `delivered` **pagado**,
+  o `expired` sin "Ya pagué".
+- Traduce los códigos nuevos: `NOT_TRANSFER`, `ALREADY_PAID`, `ORDER_CLOSED`,
+  `PROOF_LIMIT`, `INVALID_IMAGE`, `IMAGE_TOO_LARGE`, `IMAGE_TOO_MANY_PIXELS`,
+  `BUSY`, `RATE_LIMITED`.
+
+### 6.4 Endurecimiento (revisión de seguridad; migración `00005_payment_hardening.sql` ya aplicada)
+
+Agentes: `pay-harden-backend` (backend/internal/order/**, backend/internal/media/**,
+db/queries/order/**) y `pay-harden-web` (frontend: panel y seguimiento del cliente).
+
+1. **Plazo de revisión de "Ya pagué": 2 horas** (`order.ClaimReviewWindow = 2 * time.Hour`,
+   igual a la función SQL `stores_with_expired_orders()` de la 00005). Un pedido
+   `awaiting_payment` con `expires_at` pasado vence si **no** tiene "Ya pagué" **o**
+   si `payment_claimed_at < now() - 2 h`. Aplica a `LockExpiredOrderIDs` y a
+   `CountPendingOrders` (un "Ya pagué" de más de 2 h con plazo vencido ya no cuenta).
+2. **Máximo 3 "Ya pagué" por pedido** (contando `order_events` con
+   `reason = 'payment_claimed'`). El 4.º → 409 `CLAIM_LIMIT` "Ya avisaste tu pago
+   varias veces. Acércate a la caja." `Tracking` agrega `claimsLeft` (int, 0..3).
+   El cliente oculta "Ya pagué" / "Subir otra captura" con `claimsLeft = 0` y
+   muestra "Acércate a la caja para resolver tu pago".
+3. **`discard-pending`** también descarta pedidos `transfer` con "Ya pagué" cuyo
+   `payment_claimed_at` tenga más de 30 minutos. El panel ajusta el texto de
+   confirmación: "Se cancelan los pedidos sin pagar de este punto, incluidos los
+   que dijeron 'Ya pagué' hace más de 30 minutos."
+4. **"No llegó" sin capturas sin ver:** `reject-payment` acepta
+   `{"reason", "latestProofId"}`. `latestProofId` (string o `null`) es la captura
+   más nueva que la caja tenía en pantalla. Si existe una captura `pending` más nueva
+   que esa (o cualquier `pending` cuando llega `null`) → 409 `NEW_PROOF`
+   "Llegó una captura nueva. Revísala antes de responder." Si el campo no viene,
+   se comporta como antes (compatibilidad). El panel siempre lo envía y, ante
+   `NEW_PROOF`, recarga el tablero y lo dice.
+5. **Duplicados guardados al subir**, en `payment_proofs.duplicate_of_number` y
+   `duplicate_kind`: `exact` si otra captura del local (30 días, otro pedido) tiene
+   el mismo `sha256`; si no, `similar` si dHash a distancia ≤ 6. `BoardProof` agrega
+   `duplicateKind: "exact" | "similar" | null` junto a `duplicateOfNumber`.
+   Panel: `exact` → aviso fuerte "Esta captura es igual a la del Pedido N";
+   `similar` → aviso suave "Se parece a la del Pedido N. Revisa el monto y la hora."
+   Se quita el cálculo `LATERAL` de `ListBoardProofs`.
+6. **Capturas por el límite de subidas del local**: `SaveProof` pasa por el
+   limitador por local de `media` (el mismo de `Save` o uno propio). Si se excede → 429
+   `RATE_LIMITED`.
+7. **Limitador por pedido con la llave real**: el límite de 5/min por pedido usa
+   `order:<orderID>` **después** de `tenant.ResolveTracking`; un token inexistente
+   no crea llaves. El de 10/min por IP se queda antes.
+8. **Barrido de archivos huérfanos**: la tarea horaria también recorre
+   `private/proofs/<store>/` y borra los archivos con fecha de modificación de más
+   de 30 días, tengan o no fila (cubre caídas a mitad de subida y cascadas al borrar
+   locales o pedidos). Función en `media` (p. ej. `SweepOldProofs(olderThan)`),
+   llamada desde `order.StartExpiryWorker`.

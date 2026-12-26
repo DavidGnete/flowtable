@@ -65,6 +65,42 @@ func TestPanelDevModeOnlyInDevelopment(t *testing.T) {
 	}
 }
 
+func TestLoadTestOnlyInDevelopment(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://app_api:secreto-ficticio@localhost/pedidos")
+	t.Setenv("PANEL_DEV_MODE", "")
+	t.Setenv("PUBLIC_BASE_URL", "")
+	t.Setenv("LOAD_TEST", "")
+
+	t.Setenv("APP_ENV", "development")
+	cfg, err := Load()
+	if err != nil || cfg.LoadTest {
+		t.Fatalf("debe venir apagado por defecto: %+v, %v", cfg, err)
+	}
+
+	t.Setenv("LOAD_TEST", "true")
+	cfg, err = Load()
+	if err != nil || !cfg.LoadTest {
+		t.Fatalf("en desarrollo debe activarse: %+v, %v", cfg, err)
+	}
+
+	t.Setenv("PUBLIC_BASE_URL", "https://pedidos.example.com")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LOAD_TEST") {
+		t.Fatalf("con una URL pública debe negarse a arrancar, error = %v", err)
+	}
+
+	t.Setenv("APP_ENV", "production")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LOAD_TEST=true solo se permite") {
+		t.Fatalf("en producción debe negarse a arrancar, error = %v", err)
+	}
+
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("PUBLIC_BASE_URL", "")
+	t.Setenv("LOAD_TEST", "quizás")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "LOAD_TEST debe ser") {
+		t.Fatalf("valor inválido debe fallar, error = %v", err)
+	}
+}
+
 func TestPublicBaseURL(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://app_api:secreto-ficticio@localhost/pedidos")
 	t.Setenv("APP_ENV", "development")

@@ -8,6 +8,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"pedidos-qr/backend/internal/media"
 )
 
 // Límite de pedidos por minuto, por IP y por punto QR.
@@ -29,15 +31,23 @@ type service struct {
 	pool    *pgxpool.Pool
 	log     *slog.Logger
 	limiter *rateLimiter
+	// Límites de "Ya pagué" (contracts.md §6.2).
+	claimIPLimiter    *rateLimiter
+	claimOrderLimiter *rateLimiter
 	// Topes de pendientes (ajustables en pruebas).
 	maxPendingPerPoint int32
 	maxPendingPerStore int32
+	// proofs guarda los comprobantes de transferencia (privados). Puede ser
+	// nil en pruebas que no los usan.
+	proofs *media.Store
 }
 
 func newService(pool *pgxpool.Pool, log *slog.Logger) *service {
 	return &service{
 		pool: pool, log: log,
 		limiter:            newRateLimiter(orderRateLimit, orderRateWindow),
+		claimIPLimiter:     newRateLimiter(claimIPLimit, orderRateWindow),
+		claimOrderLimiter:  newRateLimiter(claimOrderLimit, orderRateWindow),
 		maxPendingPerPoint: MaxPendingPerPoint,
 		maxPendingPerStore: MaxPendingPerStore,
 	}
@@ -49,29 +59,42 @@ func newService(pool *pgxpool.Pool, log *slog.Logger) *service {
 //
 //	POST /orders
 //	GET  /orders/{trackingToken}
-func PublicRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger) {
-	newService(pool, log).publicRoutes(r)
+//	POST /orders/{trackingToken}/payment-claim
+func PublicRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger, proofs *media.Store) {
+	s := newService(pool, log)
+	s.proofs = proofs
+	s.publicRoutes(r)
 }
 
 // PanelRoutes registra, dentro de /api/panel (ya pasan por auth.Panel; el
 // local sale de auth.FromContext):
 //
 //	GET  /orders
-//	POST /orders/{id}/confirm-cash
+//	POST /orders/{id}/confirm-payment (y su alias confirm-cash)
+//	POST /orders/{id}/reject-payment
+//	POST /orders/{id}/accept-unpaid
+//	GET  /orders/{id}/proofs/{proofId}
 //	POST /orders/{id}/transition
 //	POST /orders/discard-pending
-func PanelRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger) {
-	newService(pool, log).panelRoutes(r)
+func PanelRoutes(r chi.Router, pool *pgxpool.Pool, log *slog.Logger, proofs *media.Store) {
+	s := newService(pool, log)
+	s.proofs = proofs
+	s.panelRoutes(r)
 }
 
 func (s *service) publicRoutes(r chi.Router) {
 	r.Post("/orders", s.createOrder)
 	r.Get("/orders/{trackingToken}", s.tracking)
+	r.Post("/orders/{trackingToken}/payment-claim", s.paymentClaim)
 }
 
 func (s *service) panelRoutes(r chi.Router) {
 	r.Get("/orders", s.board)
-	r.Post("/orders/{id}/confirm-cash", s.confirmCash)
+	r.Post("/orders/{id}/confirm-cash", s.confirmPayment) // alias de confirm-payment
+	r.Post("/orders/{id}/confirm-payment", s.confirmPayment)
+	r.Post("/orders/{id}/reject-payment", s.rejectPayment)
+	r.Post("/orders/{id}/accept-unpaid", s.acceptUnpaid)
+	r.Get("/orders/{id}/proofs/{proofId}", s.proofImage)
 	r.Post("/orders/{id}/transition", s.transition)
 	r.Post("/orders/discard-pending", s.discardPending)
 }

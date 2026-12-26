@@ -1,6 +1,7 @@
 // Seguimiento pedido desde el servidor de Next.js (primera carga, con el tema
 // aplicado sin parpadeo). No importar en componentes de cliente.
 
+import { normalizeTracking } from "./normalize";
 import type { Tracking } from "./types";
 
 const API = (process.env.API_INTERNAL_URL ?? "http://localhost:8080").replace(/\/$/, "");
@@ -14,5 +15,5 @@ export async function getTracking(trackingToken: string): Promise<TrackingResult
   const res = await fetch(`${API}/api/public/orders/${trackingToken}`, { cache: "no-store" });
   if (res.status === 404) return { kind: "not_found" };
   if (!res.ok) throw new Error(`tracking: HTTP ${res.status}`);
-  return { kind: "ok", tracking: (await res.json()) as Tracking };
+  return { kind: "ok", tracking: normalizeTracking(await res.json()) };
 }

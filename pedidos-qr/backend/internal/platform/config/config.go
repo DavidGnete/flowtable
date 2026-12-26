@@ -31,6 +31,11 @@ type Config struct {
 	// TrustedProxies son las redes de nuestros proxies (Next, balanceador).
 	// Solo desde ellas se cree X-Forwarded-For (httpx.RealIP).
 	TrustedProxies []netip.Prefix
+	// LoadTest deja que la prueba de carga (cmd/load) diga la IP de cada
+	// usuario virtual con el encabezado X-Load-Test-IP, para que los límites
+	// por IP traten a cada uno como una persona distinta. Solo en desarrollo
+	// y con PUBLIC_BASE_URL local: en producción cualquiera falsearía su IP.
+	LoadTest bool
 }
 
 // Load lee y valida las variables de entorno. Devuelve todos los errores juntos.
@@ -76,6 +81,15 @@ func Load() (Config, error) {
 		errs = append(errs, errors.New("PANEL_DEV_MODE=true solo se permite con APP_ENV=development"))
 	}
 
+	loadTest, err := strconv.ParseBool(getenv("LOAD_TEST", "false"))
+	if err != nil {
+		errs = append(errs, errors.New("LOAD_TEST debe ser true o false"))
+	}
+	cfg.LoadTest = loadTest
+	if cfg.LoadTest && cfg.Env != "development" {
+		errs = append(errs, errors.New("LOAD_TEST=true solo se permite con APP_ENV=development"))
+	}
+
 	if u, err := url.Parse(cfg.PublicBaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		errs = append(errs, fmt.Errorf("PUBLIC_BASE_URL debe ser una URL http(s) completa, no %q", cfg.PublicBaseURL))
 	} else {
@@ -86,6 +100,9 @@ func Load() (Config, error) {
 		// Segunda barrera del panel sin login: solo en este equipo o la red local.
 		if cfg.PanelDevMode && !isLocalHost(u.Hostname()) {
 			errs = append(errs, fmt.Errorf("PANEL_DEV_MODE solo se permite con PUBLIC_BASE_URL local (localhost o IP privada), no %q", u.Hostname()))
+		}
+		if cfg.LoadTest && !isLocalHost(u.Hostname()) {
+			errs = append(errs, fmt.Errorf("LOAD_TEST solo se permite con PUBLIC_BASE_URL local (localhost o IP privada), no %q", u.Hostname()))
 		}
 	}
 
@@ -115,6 +132,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("media_dir", c.MediaDir),
 		slog.String("public_base_url", c.PublicBaseURL),
 		slog.Int("trusted_proxies", len(c.TrustedProxies)),
+		slog.Bool("load_test", c.LoadTest),
 	)
 }
 

@@ -17,7 +17,10 @@ const countPendingOrders = `-- name: CountPendingOrders :one
 SELECT count(*) FILTER (WHERE service_point_id = $1)::int AS at_point,
        count(*)::int AS in_store
 FROM orders
-WHERE status = 'awaiting_payment' AND expires_at > now()
+WHERE status = 'awaiting_payment'
+  -- Con "Ya pagué" de menos de 2 horas (order.ClaimReviewWindow) aún no
+  -- vence: cuenta aunque pasó su plazo. Uno más viejo ya no cuenta.
+  AND (expires_at > now() OR payment_claimed_at >= now() - interval '2 hours')
 `
 
 type CountPendingOrdersRow struct {
@@ -40,7 +43,8 @@ SELECT o.id, o.number, o.status, o.service_point_id, o.point_label, sp.kind AS p
        o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
        o.late_payment,
        EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
-       o.notes, o.total_cents, o.created_at, o.expires_at
+       o.notes, o.total_cents, o.created_at, o.expires_at,
+       (o.payment_claimed_at IS NOT NULL)::bool AS payment_claimed
 FROM orders o
 JOIN service_points sp ON sp.id = o.service_point_id
 WHERE o.id = $1
@@ -63,6 +67,7 @@ type GetBoardOrderRow struct {
 	TotalCents     int64
 	CreatedAt      time.Time
 	ExpiresAt      time.Time
+	PaymentClaimed bool
 }
 
 func (q *Queries) GetBoardOrder(ctx context.Context, id uuid.UUID) (GetBoardOrderRow, error) {
@@ -85,6 +90,7 @@ func (q *Queries) GetBoardOrder(ctx context.Context, id uuid.UUID) (GetBoardOrde
 		&i.TotalCents,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.PaymentClaimed,
 	)
 	return i, err
 }
@@ -118,16 +124,17 @@ func (q *Queries) GetOrderByIdempotencyKey(ctx context.Context, idempotencyKey u
 
 const getOrderStoreSettings = `-- name: GetOrderStoreSettings :one
 
-SELECT default_tax_bps, has_preparation,
+SELECT default_tax_bps, has_preparation, prepare_before_payment,
        (now() AT TIME ZONE timezone)::date AS business_date
 FROM stores
 WHERE id = $1 AND is_active
 `
 
 type GetOrderStoreSettingsRow struct {
-	DefaultTaxBps  int32
-	HasPreparation bool
-	BusinessDate   pgtype.Date
+	DefaultTaxBps        int32
+	HasPreparation       bool
+	PrepareBeforePayment bool
+	BusinessDate         pgtype.Date
 }
 
 // Consultas del módulo order (agente orders-backend).
@@ -138,12 +145,19 @@ type GetOrderStoreSettingsRow struct {
 func (q *Queries) GetOrderStoreSettings(ctx context.Context, id uuid.UUID) (GetOrderStoreSettingsRow, error) {
 	row := q.db.QueryRow(ctx, getOrderStoreSettings, id)
 	var i GetOrderStoreSettingsRow
-	err := row.Scan(&i.DefaultTaxBps, &i.HasPreparation, &i.BusinessDate)
+	err := row.Scan(
+		&i.DefaultTaxBps,
+		&i.HasPreparation,
+		&i.PrepareBeforePayment,
+		&i.BusinessDate,
+	)
 	return i, err
 }
 
 const getOrderStreamState = `-- name: GetOrderStreamState :one
 SELECT status,
+       (paid_at IS NOT NULL)::bool AS paid,
+       (payment_claimed_at IS NOT NULL)::bool AS payment_claimed,
        (created_at > now() - make_interval(days => $1::int))::bool AS recent,
        (expires_at > now() - make_interval(mins => $2::int))::bool AS recently_expired
 FROM orders
@@ -158,6 +172,8 @@ type GetOrderStreamStateParams struct {
 
 type GetOrderStreamStateRow struct {
 	Status          OrderStatus
+	Paid            bool
+	PaymentClaimed  bool
 	Recent          bool
 	RecentlyExpired bool
 }
@@ -167,7 +183,13 @@ type GetOrderStreamStateRow struct {
 func (q *Queries) GetOrderStreamState(ctx context.Context, arg GetOrderStreamStateParams) (GetOrderStreamStateRow, error) {
 	row := q.db.QueryRow(ctx, getOrderStreamState, arg.MaxAgeDays, arg.LatePaymentMinutes, arg.ID)
 	var i GetOrderStreamStateRow
-	err := row.Scan(&i.Status, &i.Recent, &i.RecentlyExpired)
+	err := row.Scan(
+		&i.Status,
+		&i.Paid,
+		&i.PaymentClaimed,
+		&i.Recent,
+		&i.RecentlyExpired,
+	)
 	return i, err
 }
 
@@ -200,7 +222,13 @@ const getTrackingOrder = `-- name: GetTrackingOrder :one
 SELECT o.number, o.status, o.payment_method, o.late_payment, o.point_label,
        o.fulfillment, sp.kind AS point_kind, sp.qr_token, sp.is_active AS point_active,
        o.customer_name, o.subtotal_cents, o.tax_cents, o.tip_cents, o.total_cents,
-       o.created_at, o.expires_at
+       o.created_at, o.expires_at,
+       (o.paid_at IS NOT NULL)::bool AS paid,
+       (o.payment_claimed_at IS NOT NULL)::bool AS payment_claimed,
+       o.payment_rejected_at, o.payment_rejected_reason,
+       (SELECT count(*) FROM payment_proofs p WHERE p.order_id = o.id)::int AS proof_count,
+       (SELECT count(*) FROM order_events e
+        WHERE e.order_id = o.id AND e.reason = 'payment_claimed')::int AS claim_count
 FROM orders o
 JOIN service_points sp ON sp.id = o.service_point_id
 WHERE o.id = $1
@@ -214,22 +242,28 @@ type GetTrackingOrderParams struct {
 }
 
 type GetTrackingOrderRow struct {
-	Number        int32
-	Status        OrderStatus
-	PaymentMethod PaymentMethod
-	LatePayment   bool
-	PointLabel    string
-	Fulfillment   Fulfillment
-	PointKind     PointKind
-	QrToken       string
-	PointActive   bool
-	CustomerName  string
-	SubtotalCents int64
-	TaxCents      int64
-	TipCents      int64
-	TotalCents    int64
-	CreatedAt     time.Time
-	ExpiresAt     time.Time
+	Number                int32
+	Status                OrderStatus
+	PaymentMethod         PaymentMethod
+	LatePayment           bool
+	PointLabel            string
+	Fulfillment           Fulfillment
+	PointKind             PointKind
+	QrToken               string
+	PointActive           bool
+	CustomerName          string
+	SubtotalCents         int64
+	TaxCents              int64
+	TipCents              int64
+	TotalCents            int64
+	CreatedAt             time.Time
+	ExpiresAt             time.Time
+	Paid                  bool
+	PaymentClaimed        bool
+	PaymentRejectedAt     pgtype.Timestamptz
+	PaymentRejectedReason string
+	ProofCount            int32
+	ClaimCount            int32
 }
 
 func (q *Queries) GetTrackingOrder(ctx context.Context, arg GetTrackingOrderParams) (GetTrackingOrderRow, error) {
@@ -252,11 +286,17 @@ func (q *Queries) GetTrackingOrder(ctx context.Context, arg GetTrackingOrderPara
 		&i.TotalCents,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.Paid,
+		&i.PaymentClaimed,
+		&i.PaymentRejectedAt,
+		&i.PaymentRejectedReason,
+		&i.ProofCount,
+		&i.ClaimCount,
 	)
 	return i, err
 }
 
-const insertCounterPayment = `-- name: InsertCounterPayment :exec
+const insertManualPayment = `-- name: InsertManualPayment :exec
 INSERT INTO payments (store_id, order_id, account_id, reference, status, amount_cents, confirmed_by)
 VALUES (
   current_setting('app.store_id')::uuid, $1, NULL, $2, 'approved',
@@ -264,16 +304,17 @@ VALUES (
 )
 `
 
-type InsertCounterPaymentParams struct {
+type InsertManualPaymentParams struct {
 	OrderID     uuid.UUID
 	Reference   string
 	AmountCents int64
 	ConfirmedBy *uuid.UUID
 }
 
-// Pago en caja: sin cuenta de pasarela; confirmed_by NULL mientras no hay login.
-func (q *Queries) InsertCounterPayment(ctx context.Context, arg InsertCounterPaymentParams) error {
-	_, err := q.db.Exec(ctx, insertCounterPayment,
+// Pago confirmado por una persona del local (en caja o por transferencia):
+// sin cuenta de pasarela; confirmed_by NULL mientras no hay login.
+func (q *Queries) InsertManualPayment(ctx context.Context, arg InsertManualPaymentParams) error {
+	_, err := q.db.Exec(ctx, insertManualPayment,
 		arg.OrderID,
 		arg.Reference,
 		arg.AmountCents,
@@ -422,15 +463,22 @@ SELECT o.id, o.number, o.status, o.service_point_id, o.point_label, sp.kind AS p
        o.customer_name, o.payment_method, (o.paid_at IS NOT NULL)::bool AS paid,
        o.late_payment,
        EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND i.is_age_restricted)::bool AS verify_age,
-       o.notes, o.total_cents, o.created_at, o.expires_at
+       o.notes, o.total_cents, o.created_at, o.expires_at,
+       (o.payment_claimed_at IS NOT NULL)::bool AS payment_claimed
 FROM orders o
 JOIN service_points sp ON sp.id = o.service_point_id
-WHERE (o.status = 'awaiting_payment' AND o.payment_method = 'counter' AND o.expires_at > now())
+WHERE (o.status = 'awaiting_payment' AND o.payment_method IN ('counter', 'transfer')
+        AND (o.expires_at > now() OR o.payment_claimed_at IS NOT NULL))
    OR o.status IN ('received', 'preparing', 'ready')
+   OR (o.status = 'delivered' AND o.paid_at IS NULL)
    OR (o.status = 'delivered' AND EXISTS (
          SELECT 1 FROM order_events e
          WHERE e.order_id = o.id AND e.to_status = 'delivered'
+           -- La entrega, no un pago registrado después (from = to).
+           AND e.from_status IS DISTINCT FROM 'delivered'
            AND e.created_at > now() - interval '3 hours'))
+   OR (o.status = 'expired' AND o.paid_at IS NULL
+       AND o.payment_claimed_at > now() - interval '24 hours')
 ORDER BY o.created_at, o.number
 `
 
@@ -451,10 +499,13 @@ type ListBoardOrdersRow struct {
 	TotalCents     int64
 	CreatedAt      time.Time
 	ExpiresAt      time.Time
+	PaymentClaimed bool
 }
 
-// Tablero de caja: por cobrar en caja sin vencer, activos y entregados de las
-// últimas 3 horas. Los pedidos en línea sin pagar no se muestran.
+// Tablero de caja (contracts.md §2 y §6.2): por cobrar (caja o transferencia)
+// sin vencer o con "Ya pagué" sin revisar, activos, entregados de las últimas
+// 3 horas, entregados sin pagar (sin límite) y vencidos con "Ya pagué" sin
+// revisar de las últimas 24 h. Los pedidos en línea sin pagar no se muestran.
 func (q *Queries) ListBoardOrders(ctx context.Context) ([]ListBoardOrdersRow, error) {
 	rows, err := q.db.Query(ctx, listBoardOrders)
 	if err != nil {
@@ -481,6 +532,7 @@ func (q *Queries) ListBoardOrders(ctx context.Context) ([]ListBoardOrdersRow, er
 			&i.TotalCents,
 			&i.CreatedAt,
 			&i.ExpiresAt,
+			&i.PaymentClaimed,
 		); err != nil {
 			return nil, err
 		}
@@ -694,6 +746,9 @@ const lockExpiredOrderIDs = `-- name: LockExpiredOrderIDs :many
 SELECT id
 FROM orders
 WHERE status = 'awaiting_payment' AND expires_at < now()
+  -- Un "Ya pagué" sin revisar lo protege solo 2 horas (order.ClaimReviewWindow,
+  -- contracts.md §6.4; la misma regla que stores_with_expired_orders()).
+  AND (payment_claimed_at IS NULL OR payment_claimed_at < now() - interval '2 hours')
 ORDER BY expires_at
 LIMIT 100
 FOR UPDATE SKIP LOCKED
@@ -721,21 +776,28 @@ func (q *Queries) LockExpiredOrderIDs(ctx context.Context) ([]uuid.UUID, error) 
 
 const lockOrder = `-- name: LockOrder :one
 SELECT id, status, payment_method, total_cents, paid_at,
-       (expires_at < now())::bool AS past_expiry
+       (expires_at < now())::bool AS past_expiry,
+       (payment_claimed_at IS NOT NULL)::bool AS payment_claimed,
+       coalesce(payment_claimed_at < now() - interval '2 hours', false)::bool AS claim_stale
 FROM orders
 WHERE id = $1
 FOR UPDATE
 `
 
 type LockOrderRow struct {
-	ID            uuid.UUID
-	Status        OrderStatus
-	PaymentMethod PaymentMethod
-	TotalCents    int64
-	PaidAt        pgtype.Timestamptz
-	PastExpiry    bool
+	ID             uuid.UUID
+	Status         OrderStatus
+	PaymentMethod  PaymentMethod
+	TotalCents     int64
+	PaidAt         pgtype.Timestamptz
+	PastExpiry     bool
+	PaymentClaimed bool
+	ClaimStale     bool
 }
 
+// claim_stale: el "Ya pagué" lleva más de 2 horas sin revisar
+// (order.ClaimReviewWindow, igual que stores_with_expired_orders()) y ya no
+// protege al pedido de vencer.
 func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (LockOrderRow, error) {
 	row := q.db.QueryRow(ctx, lockOrder, id)
 	var i LockOrderRow
@@ -746,6 +808,8 @@ func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (LockOrderRow, er
 		&i.TotalCents,
 		&i.PaidAt,
 		&i.PastExpiry,
+		&i.PaymentClaimed,
+		&i.ClaimStale,
 	)
 	return i, err
 }

@@ -24,7 +24,7 @@ RETURNING id;
 
 -- name: GetPanelStore :one
 SELECT slug, name, business_type, is_open, accepts_tips, has_preparation,
-       accepts_counter, default_tax_bps, theme
+       accepts_counter, default_tax_bps, theme, accepts_transfer, prepare_before_payment
 FROM stores
 WHERE id = @id;
 
@@ -35,10 +35,12 @@ UPDATE stores SET
   accepts_tips    = coalesce(sqlc.narg(accepts_tips), accepts_tips),
   has_preparation = coalesce(sqlc.narg(has_preparation), has_preparation),
   accepts_counter = coalesce(sqlc.narg(accepts_counter), accepts_counter),
-  default_tax_bps = coalesce(sqlc.narg(default_tax_bps), default_tax_bps)
+  default_tax_bps = coalesce(sqlc.narg(default_tax_bps), default_tax_bps),
+  accepts_transfer       = coalesce(sqlc.narg(accepts_transfer), accepts_transfer),
+  prepare_before_payment = coalesce(sqlc.narg(prepare_before_payment), prepare_before_payment)
 WHERE id = @id
 RETURNING slug, name, business_type, is_open, accepts_tips, has_preparation,
-          accepts_counter, default_tax_bps, theme;
+          accepts_counter, default_tax_bps, theme, accepts_transfer, prepare_before_payment;
 
 -- name: SetStoreTheme :execrows
 UPDATE stores SET theme = @theme WHERE id = @id;

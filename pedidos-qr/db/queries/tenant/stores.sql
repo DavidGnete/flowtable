@@ -28,7 +28,8 @@ SELECT id FROM stores WHERE slug = @slug;
 -- name: GetPublicStore :one
 -- Datos del local que ve el cliente. El id sale de resolve_qr, nunca de la petición.
 SELECT id, name, business_type, currency, is_open, accepts_tips,
-       accepts_online, accepts_counter, has_preparation, theme
+       accepts_online, accepts_counter, accepts_transfer, prepare_before_payment,
+       has_preparation, theme
 FROM stores
 WHERE id = @id AND is_active;
 

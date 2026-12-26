@@ -5,18 +5,23 @@ import type { OrderStatus, Tracking } from "./types";
 
 export type ProgressStep = { status: OrderStatus; label: string };
 
-type Input = Pick<Tracking, "status" | "number" | "point" | "paymentMethod"> & {
-  store: Pick<Tracking["store"], "hasPreparation">;
-};
+type Input = Pick<Tracking, "status" | "number" | "point" | "paymentMethod"> &
+  Partial<Pick<Tracking, "paymentClaimed" | "paid">> & {
+    store: Pick<Tracking["store"], "hasPreparation">;
+  };
 
 /**
  * Pasos visibles del pedido y el índice del actual. Sin preparación, el
- * pedido pasa de recibido a listo. Vencido o cancelado no muestran pasos.
+ * pedido pasa de recibido a listo. Vencido o cancelado no muestran pasos,
+ * salvo un vencido con "Ya pagué" (sigue en el paso de pagar).
  */
 export function orderProgress(t: Input): { steps: ProgressStep[]; current: number } | null {
-  if (t.status === "expired" || t.status === "cancelled") return null;
+  if (t.status === "cancelled") return null;
+  if (t.status === "expired" && !(t.paymentClaimed && !t.paid)) return null;
   const steps: ProgressStep[] = [];
-  if (t.paymentMethod === "counter") steps.push({ status: "awaiting_payment", label: "Pagar" });
+  if (t.paymentMethod === "counter" || t.paymentMethod === "transfer") {
+    steps.push({ status: "awaiting_payment", label: "Pagar" });
+  }
   steps.push({ status: "received", label: "Recibido" });
   if (t.store.hasPreparation) steps.push({ status: "preparing", label: "Preparando" });
   steps.push({ status: "ready", label: "Listo" });
@@ -27,9 +32,15 @@ export function orderProgress(t: Input): { steps: ProgressStep[]; current: numbe
 
 /** Qué sigue para la persona, en una frase. */
 export function nextStepText(t: Input): string {
+  const transfer = t.paymentMethod === "transfer";
+  if (transfer && t.paymentClaimed && !t.paid && (t.status === "awaiting_payment" || t.status === "expired")) {
+    return "El local está revisando que el dinero haya llegado. Te avisamos aquí, no necesitas recargar.";
+  }
   switch (t.status) {
     case "awaiting_payment":
-      return "Cuando pagues, el local empieza con tu pedido.";
+      return transfer
+        ? "Cuando el local reciba tu transferencia, empieza con tu pedido."
+        : "Cuando pagues, el local empieza con tu pedido.";
     case "received":
       return t.store.hasPreparation
         ? "En un momento empiezan a prepararlo."

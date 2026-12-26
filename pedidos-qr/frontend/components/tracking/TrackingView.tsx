@@ -9,11 +9,15 @@ import { AlertIcon } from "@/components/ui/icons";
 import { imageURL } from "@/lib/images";
 import { formatCOP } from "@/lib/money";
 import { fetchTracking, trackingStreamURL } from "@/lib/orders/api";
+import { paymentPanel, showsCountdown } from "@/lib/orders/payment";
 import { nextStepText, orderProgress, type ProgressStep } from "@/lib/orders/progress";
-import { minutesLeft, minutesLeftText, statusText } from "@/lib/orders/status";
+import { looksEnded, minutesLeft, minutesLeftText, statusText } from "@/lib/orders/status";
 import type { Tracking } from "@/lib/orders/types";
 import { useEventStream } from "@/lib/realtime/use-event-stream";
 import { useOnline } from "@/lib/use-online";
+
+import { ClaimDialog } from "./ClaimDialog";
+import { AmountRow, PaymentSection } from "./PaymentSection";
 
 type Props = { trackingToken: string; initial: Tracking };
 
@@ -33,6 +37,8 @@ export function TrackingView({ trackingToken, initial }: Props) {
   const online = useOnline();
   const now = useSyncExternalStore(subscribeClock, clockNow, serverClock);
   const seq = useRef(0);
+  const [claimMode, setClaimMode] = useState<"first" | "more">("first");
+  const [claimOpen, setClaimOpen] = useState(false);
 
   // El evento no trae datos en los que confiar: con cada `order`, `resync` o
   // reconexión se vuelve a pedir el seguimiento completo.
@@ -41,14 +47,16 @@ export function TrackingView({ trackingToken, initial }: Props) {
     const r = await fetchTracking(trackingToken);
     if (r.kind === "ok" && mine === seq.current) setOrder(r.tracking);
   }
-  const stream = useEventStream(trackingStreamURL(trackingToken, order.status), () => void refresh());
+  const stream = useEventStream(trackingStreamURL(trackingToken, order), () => void refresh());
   const offline = !online || stream === "offline";
 
   const showLabel = order.point.showLabel && order.point.label;
   const logo = imageURL(order.theme.logoKey ?? null);
   const awaiting = order.status === "awaiting_payment";
   const progress = orderProgress(order);
-  const ended = order.status === "expired" || order.status === "cancelled";
+  const ended = looksEnded(order);
+  const panel = paymentPanel(order);
+  const transferDue = awaiting && order.paymentMethod === "transfer" && !order.paymentClaimed;
 
   return (
     <>
@@ -83,21 +91,55 @@ export function TrackingView({ trackingToken, initial }: Props) {
             </h1>
             <p className="mt-2 text-ui-muted text-pretty">{nextStepText(order)}</p>
 
-            {awaiting && (
+            {transferDue ? (
               <div className="mt-5 rounded-ui-lg bg-ui-subtle p-4">
-                <p className="text-sm text-ui-muted">Total a pagar</p>
-                <p className="text-3xl font-bold tabular-nums">{formatCOP(order.totalCents)}</p>
+                <AmountRow totalCents={order.totalCents} />
                 {now !== null && (
-                  <p className="mt-1 text-sm font-semibold">
+                  <p className="mt-2 text-left text-sm font-semibold">
                     {minutesLeftText(minutesLeft(order.expiresAt, now))}
                   </p>
                 )}
               </div>
+            ) : (
+              awaiting &&
+              order.paymentMethod !== "transfer" && (
+                <div className="mt-5 rounded-ui-lg bg-ui-subtle p-4">
+                  <p className="text-sm text-ui-muted">Total a pagar</p>
+                  <p className="text-3xl font-bold tabular-nums">{formatCOP(order.totalCents)}</p>
+                  {now !== null && showsCountdown(order) && (
+                    <p className="mt-1 text-sm font-semibold">
+                      {minutesLeftText(minutesLeft(order.expiresAt, now))}
+                    </p>
+                  )}
+                </div>
+              )
             )}
 
             {progress && <Progress steps={progress.steps} current={progress.current} />}
           </section>
         </Card>
+
+        <PaymentSection
+          panel={panel}
+          totalCents={order.totalCents}
+          transfer={order.transfer}
+          onClaim={(mode) => {
+            setClaimMode(mode);
+            setClaimOpen(true);
+          }}
+        />
+        <ClaimDialog
+          open={claimOpen}
+          mode={claimMode}
+          trackingToken={trackingToken}
+          onClose={() => setClaimOpen(false)}
+          onDone={(t) => {
+            seq.current++; // descarta una respuesta vieja que llegue después
+            setOrder(t);
+            setClaimOpen(false);
+          }}
+          onStale={() => void refresh()}
+        />
 
         <Card as="section" aria-labelledby="items-h" padding="none">
           <h2 id="items-h" className="px-5 pt-5 font-ui-title text-lg font-bold">

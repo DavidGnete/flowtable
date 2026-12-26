@@ -116,7 +116,7 @@ func TestPublicStreamRejectsFinishedOrOldOrders(t *testing.T) {
 	h := NewHub("", quietLog())
 	srv := publicServer(t, h)
 	for name, sql := range map[string]string{
-		"entregado":          "UPDATE orders SET status = 'delivered' WHERE id = $1",
+		"entregado y pagado": "UPDATE orders SET status = 'delivered', paid_at = now() WHERE id = $1",
 		"cancelado":          "UPDATE orders SET status = 'cancelled' WHERE id = $1",
 		"viejo":              "UPDATE orders SET created_at = now() - interval '8 days' WHERE id = $1",
 		"vencido hace horas": "UPDATE orders SET status = 'expired', expires_at = now() - interval '3 hours' WHERE id = $1",
@@ -134,6 +134,23 @@ func TestPublicStreamRejectsFinishedOrOldOrders(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Entregado sin pagar: aún falta cobrarlo, el cliente sigue viendo su pedido
+// (contracts.md §6.2).
+func TestPublicStreamAllowsDeliveredUnpaid(t *testing.T) {
+	admin := dbtest.AdminPool(t)
+	h := NewHub("", quietLog())
+	srv := publicServer(t, h)
+	_, orderID, token := createOrder(t)
+	if _, err := admin.Exec(t.Context(), "UPDATE orders SET status = 'delivered' WHERE id = $1", orderID); err != nil {
+		t.Fatal(err)
+	}
+	c := openStream(t, srv.URL+"/orders/"+token+"/stream", nil)
+	if c.resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", c.resp.StatusCode)
+	}
+	c.cancel()
 }
 
 func TestPublicStreamClosesWhenOrderEnds(t *testing.T) {

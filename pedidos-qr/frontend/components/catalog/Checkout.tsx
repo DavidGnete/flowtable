@@ -19,6 +19,15 @@ import {
   type TipChoice,
 } from "@/lib/orders/checkout";
 import { describeProblem } from "@/lib/orders/errors";
+import {
+  CHECKOUT_METHOD_HINT,
+  CHECKOUT_METHOD_LABEL,
+  checkoutMethods,
+  checkoutPayHint,
+  resolveCheckoutMethod,
+  submitLabel,
+} from "@/lib/orders/payment";
+import type { CheckoutPaymentMethod } from "@/lib/orders/types";
 import { saveOrder } from "@/lib/orders/use-saved-orders";
 
 type Props = {
@@ -48,6 +57,8 @@ export function Checkout({ qrToken, store, view, openKey, hasUnavailable, onUnav
   const [tipMode, setTipMode] = useState<TipMode>("none");
   const [tipPesos, setTipPesos] = useState("");
   const [notes, setNotes] = useState("");
+  // null: aún no elige; vale el primero que acepte el local.
+  const [chosenMethod, setChosenMethod] = useState<CheckoutPaymentMethod | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -60,17 +71,19 @@ export function Checkout({ qrToken, store, view, openKey, hasUnavailable, onUnav
   const tipCents = tipEstimate.ok ? tipEstimate.tipCents : 0;
   const totalCents = view.totalCents + tipCents;
   const nameProblem = nameError(name);
+  const methods = checkoutMethods(store);
+  const method = resolveCheckoutMethod(methods, chosenMethod);
 
   let blocked: string | null = null;
   if (!store.isOpen) blocked = "El local está cerrado. Por ahora no recibe pedidos.";
-  else if (!store.acceptsCounter) {
-    blocked = "Este local todavía no recibe pedidos con pago en caja. Pide ayuda a alguien del local.";
+  else if (!method) {
+    blocked = "Este local todavía no recibe pedidos desde aquí. Pide ayuda a alguien del local.";
   } else if (hasUnavailable) {
     blocked = "Quita los productos que ya no están disponibles para poder pedir.";
   }
 
   async function submit() {
-    if (sending || blocked) return;
+    if (sending || blocked || !method) return;
     setShowErrors(true);
     if (nameProblem || !tipEstimate.ok) return;
 
@@ -81,6 +94,7 @@ export function Checkout({ qrToken, store, view, openKey, hasUnavailable, onUnav
       tipCents,
       notes,
       lines: view.lines,
+      paymentMethod: method,
     });
     const bodyJSON = JSON.stringify(body);
     const prev = attempt.current;
@@ -157,6 +171,21 @@ export function Checkout({ qrToken, store, view, openKey, hasUnavailable, onUnav
         </div>
       )}
 
+      {methods.length > 1 && method && (
+        <ChoiceGroup
+          legend="¿Cómo vas a pagar?"
+          name="payment-method"
+          grid
+          options={methods.map((m) => ({
+            value: m,
+            label: CHECKOUT_METHOD_LABEL[m],
+            hint: CHECKOUT_METHOD_HINT[m],
+          }))}
+          value={method}
+          onChange={setChosenMethod}
+        />
+      )}
+
       <Textarea
         id="checkout-notes"
         label="Notas para el local"
@@ -184,7 +213,7 @@ export function Checkout({ qrToken, store, view, openKey, hasUnavailable, onUnav
             <dd className="tabular-nums">{formatCOP(totalCents)}</dd>
           </div>
         </dl>
-        <p className="mt-2 text-sm text-ui-muted">Pagas en la caja. Allí te confirman el total.</p>
+        {method && <p className="mt-2 text-sm text-ui-muted">{checkoutPayHint(method)}</p>}
       </div>
 
       {(blocked || problem) && <Notice tone="error" title={blocked ?? problem} />}
@@ -195,9 +224,12 @@ export function Checkout({ qrToken, store, view, openKey, hasUnavailable, onUnav
         fullWidth
         loading={sending}
         disabled={blocked !== null}
-        className="tabular-nums"
+        className="py-2 tabular-nums"
       >
-        {sending ? "Enviando tu pedido…" : `Pedir y pagar en caja · ${formatCOP(totalCents)}`}
+        {/* El texto largo ("…por transferencia · $45.000") baja de línea en vez de salirse. */}
+        <span className="whitespace-normal text-balance">
+          {sending ? "Enviando tu pedido…" : submitLabel(method ?? "counter", formatCOP(totalCents))}
+        </span>
       </Button>
     </form>
   );

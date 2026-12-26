@@ -165,6 +165,8 @@ type flow struct {
 	orderKey string
 	created  orderCreated
 	orderID  string
+
+	p payState // pago por transferencia (pay.go)
 }
 
 // expect revisa la respuesta: sin error de red, el código HTTP y, si se pide, error.code.
@@ -250,6 +252,7 @@ func (f *flow) run() {
 	f.lifecycle()
 	f.errorSteps()
 	f.r.info("16", "vencimiento a los 20 min", ownerOrders, "no verificado por tiempo")
+	f.paySteps()
 }
 
 // 1. Salud (espera a que la API termine de reiniciar).

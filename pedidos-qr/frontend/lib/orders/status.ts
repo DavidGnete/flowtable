@@ -1,10 +1,27 @@
-// Textos del seguimiento (contracts.md, sección 4). Deben quedar exactos.
+// Textos del seguimiento (contracts.md, secciones 4 y 6.3). Deben quedar exactos.
 
 import type { Tracking } from "./types";
 
-export function statusText(t: Pick<Tracking, "status" | "number" | "point">): string {
+type StatusInput = Pick<Tracking, "status" | "number" | "point"> &
+  Partial<Pick<Tracking, "paymentMethod" | "paymentClaimed" | "paid">>;
+
+/** Esperando que el local revise un "Ya pagué" (también si venció después de avisar). */
+function verifying(t: StatusInput): boolean {
+  return (
+    t.paymentMethod === "transfer" &&
+    !t.paid &&
+    t.paymentClaimed === true &&
+    (t.status === "awaiting_payment" || t.status === "expired")
+  );
+}
+
+export function statusText(t: StatusInput): string {
+  if (verifying(t)) return "Estamos verificando tu pago";
   switch (t.status) {
     case "awaiting_payment":
+      if (t.paymentMethod === "transfer") {
+        return "Paga por transferencia";
+      }
       return `Paga en la caja. Muestra este número: ${t.number}`;
     case "received":
       return "Recibimos tu pedido";
@@ -23,6 +40,12 @@ export function statusText(t: Pick<Tracking, "status" | "number" | "point">): st
     default:
       return "Estamos revisando tu pedido";
   }
+}
+
+/** El pedido se ve como terminado (vencido sin "Ya pagué", o cancelado). */
+export function looksEnded(t: StatusInput): boolean {
+  if (t.status === "cancelled") return true;
+  return t.status === "expired" && !verifying(t);
 }
 
 /** Estados en los que el pedido ya no cambia más (salvo un pago tardío desde expired). */

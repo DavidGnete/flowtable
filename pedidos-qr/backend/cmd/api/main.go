@@ -64,13 +64,18 @@ func run() error {
 	go hub.Run(ctx)
 
 	// Vence los pedidos de pago en caja que nadie pagó a tiempo.
-	order.StartExpiryWorker(ctx, pool, log)
+	order.StartExpiryWorker(ctx, pool, log, mediaStore)
 
 	d := deps{cfg: cfg, pool: pool, log: log, hub: hub, media: mediaStore}
+	handler := httpx.NewRouter(log, pool, routes(d))
+	if cfg.LoadTest {
+		log.Warn("prueba de carga (LOAD_TEST): X-Load-Test-IP decide la IP del cliente; solo para desarrollo local")
+		handler = httpx.LoadTestIP(handler)
+	}
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		// RealIP primero: los límites por IP ven al cliente, no al proxy.
-		Handler:           httpx.RealIP(cfg.TrustedProxies)(httpx.NewRouter(log, pool, routes(d))),
+		Handler:           httpx.RealIP(cfg.TrustedProxies)(handler),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		IdleTimeout:       60 * time.Second,

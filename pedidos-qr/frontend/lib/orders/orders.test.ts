@@ -242,12 +242,21 @@ describe("errores del pedido", () => {
 describe("trackingStreamURL", () => {
   it("se conecta mientras el pedido puede cambiar", () => {
     for (const st of ["awaiting_payment", "received", "preparing", "ready"] as const) {
-      expect(trackingStreamURL("abc_-1", st)).toBe("/api/public/orders/abc_-1/stream");
+      expect(trackingStreamURL("abc_-1", { status: st, paid: st !== "awaiting_payment", paymentClaimed: false })).toBe("/api/public/orders/abc_-1/stream");
     }
   });
   it("no se conecta con el pedido terminado (el servidor responde 404)", () => {
-    for (const st of ["delivered", "cancelled", "expired"] as const) {
-      expect(trackingStreamURL("abc", st)).toBeNull();
-    }
+    expect(trackingStreamURL("abc", { status: "delivered", paid: true, paymentClaimed: false })).toBeNull();
+    expect(trackingStreamURL("abc", { status: "cancelled", paid: false, paymentClaimed: false })).toBeNull();
+    expect(trackingStreamURL("abc", { status: "cancelled", paid: true, paymentClaimed: false })).toBeNull();
+    expect(trackingStreamURL("abc", { status: "expired", paid: false, paymentClaimed: false })).toBeNull();
+  });
+  it("sigue en vivo un entregado sin pagar y un vencido con \"Ya pagué\"", () => {
+    expect(trackingStreamURL("abc", { status: "delivered", paid: false, paymentClaimed: false })).toBe(
+      "/api/public/orders/abc/stream",
+    );
+    expect(trackingStreamURL("abc", { status: "expired", paid: false, paymentClaimed: true })).toBe(
+      "/api/public/orders/abc/stream",
+    );
   });
 });

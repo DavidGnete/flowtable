@@ -73,6 +73,9 @@ type Store struct {
 	dir string
 	// uploads limita las subidas por local y por minuto (M2).
 	uploads *uploadLimiter
+	// proofUploads limita las capturas de pago por local y por minuto
+	// (SaveProof, contracts.md §6.4).
+	proofUploads *uploadLimiter
 	// decodeWait es cuánto espera una subida por un cupo de decodificación
 	// antes de responder 503 BUSY.
 	decodeWait time.Duration
@@ -87,7 +90,12 @@ func NewStore(dir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("media dir: %w", err)
 	}
-	return &Store{dir: abs, uploads: newUploadLimiter(maxUploadsPerMinute, time.Minute), decodeWait: defaultDecodeWait}, nil
+	return &Store{
+		dir:          abs,
+		uploads:      newUploadLimiter(maxUploadsPerMinute, time.Minute),
+		proofUploads: newUploadLimiter(maxProofUploadsPerMinute, time.Minute),
+		decodeWait:   defaultDecodeWait,
+	}, nil
 }
 
 // ErrInvalidImage indica que los bytes no son una imagen JPEG, PNG o WebP
@@ -101,27 +109,35 @@ func (s *Store) Save(storeID uuid.UUID, data []byte) (string, error) {
 		return "", err
 	}
 	key := "stores/" + storeID.String() + "/" + uuid.NewString() + ".jpg"
-	path := s.path(key)
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return "", fmt.Errorf("media mkdir: %w", err)
-	}
-	// Se escribe en un temporal y se renombra: nunca se sirve un archivo a medias.
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".upload-*")
-	if err != nil {
-		return "", fmt.Errorf("media temp: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(out); err != nil {
-		_ = tmp.Close()
-		return "", fmt.Errorf("media write: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("media close: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return "", fmt.Errorf("media rename: %w", err)
+	if err := s.writeFile(key, out); err != nil {
+		return "", err
 	}
 	return key, nil
+}
+
+// writeFile guarda data en la llave (armada por este paquete). Se escribe en
+// un temporal y se renombra: nunca se sirve ni se lee un archivo a medias.
+func (s *Store) writeFile(key string, data []byte) error {
+	path := s.path(key)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("media mkdir: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".upload-*")
+	if err != nil {
+		return fmt.Errorf("media temp: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("media write: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("media close: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("media rename: %w", err)
+	}
+	return nil
 }
 
 // path arma la ruta de una llave ya validada (ValidStoreKey).
@@ -133,6 +149,16 @@ func (s *Store) path(key string) string {
 // decodifica, reduce a MaxSide y recodifica como JPEG. Al recodificar se
 // pierden metadatos y cualquier contenido escondido.
 func Reencode(data []byte) ([]byte, error) {
+	img, err := decodeScaled(data, MaxSide)
+	if err != nil {
+		return nil, err
+	}
+	return encodeJPEG(img)
+}
+
+// decodeScaled valida el tipo real y el tamaño, decodifica, reduce a
+// maxSide sobre fondo blanco y aplica el giro EXIF.
+func decodeScaled(data []byte, maxSide int) (image.Image, error) {
 	switch http.DetectContentType(data) {
 	case "image/jpeg", "image/png", "image/webp":
 	default:
@@ -152,13 +178,13 @@ func Reencode(data []byte) ([]byte, error) {
 
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if w > MaxSide || h > MaxSide {
+	if w > maxSide || h > maxSide {
 		if w >= h {
-			h = max(1, h*MaxSide/w)
-			w = MaxSide
+			h = max(1, h*maxSide/w)
+			w = maxSide
 		} else {
-			w = max(1, w*MaxSide/h)
-			h = MaxSide
+			w = max(1, w*maxSide/h)
+			h = maxSide
 		}
 	}
 	// Fondo blanco: JPEG no tiene transparencia (un PNG transparente no queda negro).
@@ -166,11 +192,15 @@ func Reencode(data []byte) ([]byte, error) {
 	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 	draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
 
-	var buf bytes.Buffer
 	// Las fotos de celular traen el giro en EXIF: se aplica (sobre la imagen
 	// ya reducida, que es más rápido) porque los metadatos no se conservan.
-	out := orient(dst, jpegOrientation(data))
-	if err := jpeg.Encode(&buf, out, &jpeg.Options{Quality: jpegQuality}); err != nil {
+	return orient(dst, jpegOrientation(data)), nil
+}
+
+// encodeJPEG codifica como JPEG, sin metadatos.
+func encodeJPEG(img image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: jpegQuality}); err != nil {
 		return nil, fmt.Errorf("media encode: %w", err)
 	}
 	return buf.Bytes(), nil
@@ -207,7 +237,7 @@ func (s *Store) upload(log *slog.Logger) http.HandlerFunc {
 		data, err := readFilePart(r)
 		var tooBig *http.MaxBytesError
 		switch {
-		case errors.Is(err, errTooLarge) || errors.As(err, &tooBig):
+		case errors.Is(err, ErrTooLarge) || errors.As(err, &tooBig):
 			httpx.WriteError(w, http.StatusRequestEntityTooLarge, "IMAGE_TOO_LARGE", "La foto pesa más de 5 MB. Elige una más liviana.")
 			return
 		case err != nil:
@@ -243,7 +273,6 @@ func (s *Store) upload(log *slog.Logger) http.HandlerFunc {
 }
 
 var (
-	errTooLarge  = errors.New("media: file too large")
 	errNoFile    = errors.New("media: missing file part")
 	errMultipart = errors.New("media: not multipart")
 )
@@ -272,7 +301,7 @@ func readFilePart(r *http.Request) ([]byte, error) {
 			return nil, err
 		}
 		if len(data) > MaxUploadBytes {
-			return nil, errTooLarge
+			return nil, ErrTooLarge
 		}
 		if len(data) == 0 {
 			return nil, errNoFile

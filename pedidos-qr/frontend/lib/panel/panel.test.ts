@@ -33,6 +33,8 @@ function order(over: Partial<BoardOrder> = {}): BoardOrder {
     customerName: "Ana",
     paymentMethod: "counter",
     paid: false,
+    paymentClaimed: false,
+    proofs: [],
     latePayment: false,
     verifyAge: false,
     items: [],
@@ -132,7 +134,7 @@ describe("columnas del tablero", () => {
 describe("botón principal", () => {
   it("por cobrar en caja: confirmar pago con el total", () => {
     expect(primaryAction(order(), true)).toEqual({
-      kind: "confirm-cash",
+      kind: "confirm-payment",
       label: "Confirmar pago · $62.000",
     });
   });
@@ -154,7 +156,7 @@ describe("botón principal", () => {
       to: "delivered",
       label: "Entregar",
     });
-    expect(primaryAction(order({ status: "delivered" }), true)).toBeNull();
+    expect(primaryAction(order({ status: "delivered", paid: true }), true)).toBeNull();
     expect(primaryAction(order({ status: "cancelled" }), true)).toBeNull();
   });
 
@@ -274,7 +276,7 @@ describe("errores", () => {
     expect(msg(429, "RATE_LIMITED")).toMatch(/muchas fotos seguidas/);
     expect(msg(403, "FORBIDDEN_ORIGIN")).toMatch(/desde el panel/);
     expect(msg(415, "UNSUPPORTED_MEDIA_TYPE")).toMatch(/Recarga la página/);
-    expect(msg(422, "INVALID_IMAGE_KEY")).toMatch(/Súbela de nuevo/);
+    expect(msg(422, "INVALID_IMAGE_KEY")).toMatch(/Súbelo de nuevo/);
     expect(msg(404, "POINT_NOT_FOUND")).toMatch(/Recarga la página/);
   });
 

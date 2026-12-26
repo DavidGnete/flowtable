@@ -4,14 +4,27 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Badge, Button, cx, Dialog, EmptyState, Notice, PageHeader, type BadgeTone } from "@/components/ui";
-import { BOARD_STREAM_URL, confirmCash, discardPending, getBoard, transitionOrder } from "@/lib/panel/api";
 import {
+  acceptUnpaid,
+  BOARD_STREAM_URL,
+  confirmPayment,
+  discardPending,
+  getBoard,
+  rejectPayment,
+  transitionOrder,
+} from "@/lib/panel/api";
+import {
+  claimMarks,
   clockOffset,
   deliveredOutsideColumns,
+  deliveredUnpaid,
+  DISCARD_CONFIRM_TEXT,
   groupByColumn,
+  isDiscardable,
+  newClaimIds,
   newOrderIds,
+  normalizeBoardOrder,
   type Column,
-  type PrimaryAction,
 } from "@/lib/panel/board";
 import { errorText } from "@/lib/panel/errors";
 import { beep, enableSound } from "@/lib/panel/sound";
@@ -22,7 +35,7 @@ import { useOnline } from "@/lib/use-online";
 
 import { LoadError, Loading } from "./feedback";
 import { ReceiptIcon, SoundIcon } from "./icons";
-import { OrderCard } from "./OrderCard";
+import { OrderCard, type CardAction } from "./OrderCard";
 
 const columnTone: Record<Column["tone"], BadgeTone> = {
   due: "due",
@@ -32,13 +45,13 @@ const columnTone: Record<Column["tone"], BadgeTone> = {
   muted: "neutral",
 };
 
-/** Pedidos sin pagar (pago en caja) agrupados por punto, solo los puntos con 2 o más. */
+/** Pedidos sin pagar que se pueden descartar, agrupados por punto, solo los puntos con 2 o más. */
 type PendingGroup = { servicePointId: string; pointLabel: string; count: number };
 
 function pendingGroups(orders: BoardOrder[]): PendingGroup[] {
   const byPoint = new Map<string, PendingGroup>();
   for (const o of orders) {
-    if (o.status !== "awaiting_payment" || o.paymentMethod !== "counter" || o.paid) continue;
+    if (!isDiscardable(o)) continue;
     const g = byPoint.get(o.servicePointId);
     if (g) g.count++;
     else
@@ -62,6 +75,8 @@ export function CashierScreen({ slug }: { slug: string }) {
   const [discardBusy, setDiscardBusy] = useState(false);
 
   const known = useRef<Set<string> | null>(null);
+  // Marcas de "Ya pagué" ya vistas: uno nuevo suena y resalta como un pedido nuevo.
+  const knownClaims = useRef<Set<string> | null>(null);
   const soundRef = useRef(false);
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
@@ -81,8 +96,12 @@ export function CashierScreen({ slug }: { slug: string }) {
           const b = await getBoard(slug);
           const clientNow = Date.now();
           const prev = known.current;
+          const prevClaims = knownClaims.current;
           const added = prev ? newOrderIds(prev, b.orders) : [];
+          const claimed = prevClaims ? newClaimIds(prevClaims, b.orders) : [];
           known.current = new Set([...(prev ?? []), ...b.orders.map((o) => o.id)]);
+          knownClaims.current = claimMarks(b.orders);
+          if (claimed.length > 0) added.push(...claimed.filter((cid) => !added.includes(cid)));
           setBoard(b);
           setOffset(clockOffset(b.serverTime, clientNow));
           setNow(clientNow);
@@ -145,15 +164,31 @@ export function CashierScreen({ slug }: { slug: string }) {
     });
   }
 
-  async function act(order: BoardOrder, action: PrimaryAction | { kind: "cancel"; reason?: string }) {
+  async function act(order: BoardOrder, action: CardAction) {
     touch(order.id);
     setBusyId(order.id);
     setActionError(null);
     try {
       let updated: BoardOrder;
-      if (action.kind === "confirm-cash") updated = await confirmCash(slug, order.id);
-      else if (action.kind === "transition") updated = await transitionOrder(slug, order.id, action.to);
-      else updated = await transitionOrder(slug, order.id, "cancelled", action.reason);
+      switch (action.kind) {
+        case "confirm-payment":
+          updated = await confirmPayment(slug, order.id);
+          break;
+        case "accept-unpaid":
+          updated = await acceptUnpaid(slug, order.id);
+          break;
+        case "reject-payment":
+          updated = await rejectPayment(slug, order.id, action.reason, action.latestProofId);
+          break;
+        case "transition":
+          updated = await transitionOrder(slug, order.id, action.to);
+          break;
+        case "cancel":
+          updated = await transitionOrder(slug, order.id, "cancelled", action.reason);
+          break;
+      }
+      // Lo que responde la acción puede venir sin campos nuevos: se completan.
+      updated = normalizeBoardOrder(updated);
       setBoard((b) =>
         b
           ? {
@@ -165,6 +200,8 @@ export function CashierScreen({ slug }: { slug: string }) {
           : b,
       );
     } catch (err) {
+      // NEW_PROOF ("No llegó" con una captura sin ver): la recarga trae la
+      // captura nueva y la tarjeta vuelve a resaltarse para revisarla.
       setActionError(`Pedido #${order.number}: ${errorText(err)}`);
       void refresh();
     } finally {
@@ -190,6 +227,23 @@ export function CashierScreen({ slug }: { slug: string }) {
   }
 
   const delivered = board ? deliveredOutsideColumns(board.orders, board.hasPreparation) : [];
+  const owed = board ? deliveredUnpaid(board.orders) : [];
+
+  const card = (o: BoardOrder, b: Board) => (
+    <OrderCard
+      key={o.id}
+      slug={slug}
+      order={o}
+      hasPreparation={b.hasPreparation}
+      prepareBeforePayment={b.prepareBeforePayment}
+      fresh={fresh.has(o.id)}
+      busy={busyId === o.id}
+      now={now}
+      offset={offset}
+      onTouch={() => touch(o.id)}
+      onAction={(a) => void act(o, a)}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -259,20 +313,7 @@ export function CashierScreen({ slug }: { slug: string }) {
                     Nada por aquí
                   </p>
                 )}
-                {orders.map((o) => (
-                  <OrderCard
-                    key={o.id}
-                    order={o}
-                    hasPreparation={board.hasPreparation}
-                    fresh={fresh.has(o.id)}
-                    busy={busyId === o.id}
-                    now={now}
-                    offset={offset}
-                    onTouch={() => touch(o.id)}
-                    onAction={(a) => void act(o, a)}
-                    onCancel={(reason) => void act(o, { kind: "cancel", reason })}
-                  />
-                ))}
+                {orders.map((o) => card(o, board))}
                 {column.id === "due" &&
                   pendingGroups(orders).map((g) => (
                     <Button
@@ -295,18 +336,38 @@ export function CashierScreen({ slug }: { slug: string }) {
               if (!discardBusy) setDiscarding(null);
             }}
             title={discarding ? `¿Descartar los pedidos sin pagar de ${discarding.pointLabel}?` : ""}
-            description="Úsalo cuando alguien hizo pedidos que nadie va a pagar. Los clientes verán que su pedido fue cancelado. Los pedidos ya pagados no se tocan."
+            description={`${DISCARD_CONFIRM_TEXT} Úsalo cuando alguien hizo pedidos que nadie va a pagar. Los clientes verán que su pedido fue cancelado.`}
             footer={
               <>
                 <Button variant="ghost" onClick={() => setDiscarding(null)} disabled={discardBusy}>
                   Volver
                 </Button>
                 <Button variant="danger" onClick={() => void confirmDiscard()} disabled={discardBusy}>
-                  {discarding ? `Descartar ${discarding.count} pedidos` : "Descartar"}
+                  {/* Sin número: el servidor también descarta los "Ya pagué" viejos, que aquí no se cuentan. */}
+                  Descartar pedidos sin pagar
                 </Button>
               </>
             }
           />
+
+          {owed.length > 0 && (
+            <section aria-labelledby="col-owed" className="flex flex-col gap-4">
+              <div className="border-b border-ui-border pb-3">
+                <h2 id="col-owed" className="flex items-center justify-between gap-2">
+                  <Badge tone="alert" className="text-base">
+                    Entregados sin pagar
+                  </Badge>
+                  <span className="text-lg font-bold text-ui-muted">{owed.length}</span>
+                </h2>
+                <p className="mt-2 text-sm text-ui-muted">
+                  Por cobrar: ya los entregaste. Cuando te paguen, toca “Pago recibido”.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+                {owed.map((o) => card(o, board))}
+              </div>
+            </section>
+          )}
 
           {delivered.length > 0 && (
             <details className="rounded-ui-lg border border-ui-border bg-ui-surface px-5 py-2 shadow-ui">

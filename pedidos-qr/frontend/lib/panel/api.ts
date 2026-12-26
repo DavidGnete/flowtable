@@ -3,6 +3,7 @@
 // cada petición (modo de desarrollo sin login; ver skill flujo-completo).
 // Un 401 NO_STORE lo atiende useResource: vuelve a /panel.
 
+import { normalizeBoard } from "./board";
 import { ApiError, parseApiError } from "./errors";
 import { isValidSlug } from "./labels";
 import type {
@@ -12,6 +13,8 @@ import type {
   BoardOrder,
   GroupInput,
   OrderStatus,
+  PaymentMethodInput,
+  PaymentMethods,
   Point,
   ProductInput,
   Store,
@@ -25,8 +28,13 @@ const BASE = "/api/panel";
 
 type Options = { method?: string; body?: unknown; form?: FormData };
 
-async function request(slug: string | null, path: string, opts: Options = {}): Promise<Response> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+async function request(
+  slug: string | null,
+  path: string,
+  opts: Options = {},
+  accept = "application/json",
+): Promise<Response> {
+  const headers: Record<string, string> = { Accept: accept };
   if (slug !== null) {
     if (!isValidSlug(slug)) {
       throw new ApiError(401, "NO_STORE", "No encontramos ese local. Elige uno de la lista.");
@@ -120,6 +128,12 @@ export async function uploadImage(slug: string, file: File): Promise<string> {
   return r.imageKey;
 }
 
+// Medios de pago (transferencia)
+export const getPaymentMethods = (slug: string) => json<PaymentMethods>(slug, "/payment-methods");
+/** Reemplaza la lista completa, en este orden. */
+export const savePaymentMethods = (slug: string, methods: PaymentMethodInput[]) =>
+  json<PaymentMethods>(slug, "/payment-methods", { method: "PUT", body: { methods } });
+
 // Puntos QR
 export const listPoints = (slug: string) =>
   json<{ points: Point[] }>(slug, "/service-points").then((r) => r.points ?? []);
@@ -140,9 +154,29 @@ export async function getQRImage(slug: string, pid: string): Promise<Blob> {
 }
 
 // Caja
-export const getBoard = (slug: string) => json<Board>(slug, "/orders");
-export const confirmCash = (slug: string, oid: string) =>
-  json<BoardOrder>(slug, `/orders/${id(oid)}/confirm-cash`, { method: "POST" });
+export const getBoard = (slug: string) => json<Board>(slug, "/orders").then(normalizeBoard);
+/** "Pago recibido": en caja o por transferencia, en cualquier estado sin pagar. */
+export const confirmPayment = (slug: string, oid: string) =>
+  json<BoardOrder>(slug, `/orders/${id(oid)}/confirm-payment`, { method: "POST" });
+/**
+ * "No llegó": el cliente dijo que pagó pero el dinero no aparece. Motivo
+ * obligatorio. `latestProofId`: la captura más nueva que la caja tenía en
+ * pantalla (null si ninguna); si llegó otra después, la API responde 409
+ * NEW_PROOF (contracts.md §6.4).
+ */
+export const rejectPayment = (slug: string, oid: string, reason: string, latestProofId: string | null) =>
+  json<BoardOrder>(slug, `/orders/${id(oid)}/reject-payment`, {
+    method: "POST",
+    body: { reason, latestProofId },
+  });
+/** "Preparar sin pago" (solo con prepareBeforePayment). */
+export const acceptUnpaid = (slug: string, oid: string) =>
+  json<BoardOrder>(slug, `/orders/${id(oid)}/accept-unpaid`, { method: "POST" });
+/** La captura del pago. Se pide con fetch porque necesita X-Store-Slug. */
+export async function getProofImage(slug: string, oid: string, proofId: string): Promise<Blob> {
+  const res = await request(slug, `/orders/${id(oid)}/proofs/${id(proofId)}`, {}, "image/jpeg");
+  return res.blob();
+}
 export const transitionOrder = (slug: string, oid: string, to: OrderStatus, reason?: string) =>
   json<BoardOrder>(slug, `/orders/${id(oid)}/transition`, {
     method: "POST",

@@ -220,21 +220,23 @@ func (q *Queries) AdminUpdateServicePoint(ctx context.Context, arg AdminUpdateSe
 
 const getPanelStore = `-- name: GetPanelStore :one
 SELECT slug, name, business_type, is_open, accepts_tips, has_preparation,
-       accepts_counter, default_tax_bps, theme
+       accepts_counter, default_tax_bps, theme, accepts_transfer, prepare_before_payment
 FROM stores
 WHERE id = $1
 `
 
 type GetPanelStoreRow struct {
-	Slug           string
-	Name           string
-	BusinessType   string
-	IsOpen         bool
-	AcceptsTips    bool
-	HasPreparation bool
-	AcceptsCounter bool
-	DefaultTaxBps  int32
-	Theme          []byte
+	Slug                 string
+	Name                 string
+	BusinessType         string
+	IsOpen               bool
+	AcceptsTips          bool
+	HasPreparation       bool
+	AcceptsCounter       bool
+	DefaultTaxBps        int32
+	Theme                []byte
+	AcceptsTransfer      bool
+	PrepareBeforePayment bool
 }
 
 func (q *Queries) GetPanelStore(ctx context.Context, id uuid.UUID) (GetPanelStoreRow, error) {
@@ -250,6 +252,8 @@ func (q *Queries) GetPanelStore(ctx context.Context, id uuid.UUID) (GetPanelStor
 		&i.AcceptsCounter,
 		&i.DefaultTaxBps,
 		&i.Theme,
+		&i.AcceptsTransfer,
+		&i.PrepareBeforePayment,
 	)
 	return i, err
 }
@@ -355,32 +359,38 @@ UPDATE stores SET
   accepts_tips    = coalesce($3, accepts_tips),
   has_preparation = coalesce($4, has_preparation),
   accepts_counter = coalesce($5, accepts_counter),
-  default_tax_bps = coalesce($6, default_tax_bps)
-WHERE id = $7
+  default_tax_bps = coalesce($6, default_tax_bps),
+  accepts_transfer       = coalesce($7, accepts_transfer),
+  prepare_before_payment = coalesce($8, prepare_before_payment)
+WHERE id = $9
 RETURNING slug, name, business_type, is_open, accepts_tips, has_preparation,
-          accepts_counter, default_tax_bps, theme
+          accepts_counter, default_tax_bps, theme, accepts_transfer, prepare_before_payment
 `
 
 type UpdatePanelStoreParams struct {
-	Name           *string
-	IsOpen         *bool
-	AcceptsTips    *bool
-	HasPreparation *bool
-	AcceptsCounter *bool
-	DefaultTaxBps  *int32
-	ID             uuid.UUID
+	Name                 *string
+	IsOpen               *bool
+	AcceptsTips          *bool
+	HasPreparation       *bool
+	AcceptsCounter       *bool
+	DefaultTaxBps        *int32
+	AcceptsTransfer      *bool
+	PrepareBeforePayment *bool
+	ID                   uuid.UUID
 }
 
 type UpdatePanelStoreRow struct {
-	Slug           string
-	Name           string
-	BusinessType   string
-	IsOpen         bool
-	AcceptsTips    bool
-	HasPreparation bool
-	AcceptsCounter bool
-	DefaultTaxBps  int32
-	Theme          []byte
+	Slug                 string
+	Name                 string
+	BusinessType         string
+	IsOpen               bool
+	AcceptsTips          bool
+	HasPreparation       bool
+	AcceptsCounter       bool
+	DefaultTaxBps        int32
+	Theme                []byte
+	AcceptsTransfer      bool
+	PrepareBeforePayment bool
 }
 
 func (q *Queries) UpdatePanelStore(ctx context.Context, arg UpdatePanelStoreParams) (UpdatePanelStoreRow, error) {
@@ -391,6 +401,8 @@ func (q *Queries) UpdatePanelStore(ctx context.Context, arg UpdatePanelStorePara
 		arg.HasPreparation,
 		arg.AcceptsCounter,
 		arg.DefaultTaxBps,
+		arg.AcceptsTransfer,
+		arg.PrepareBeforePayment,
 		arg.ID,
 	)
 	var i UpdatePanelStoreRow
@@ -404,6 +416,8 @@ func (q *Queries) UpdatePanelStore(ctx context.Context, arg UpdatePanelStorePara
 		&i.AcceptsCounter,
 		&i.DefaultTaxBps,
 		&i.Theme,
+		&i.AcceptsTransfer,
+		&i.PrepareBeforePayment,
 	)
 	return i, err
 }

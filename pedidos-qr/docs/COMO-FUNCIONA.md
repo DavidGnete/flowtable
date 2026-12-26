@@ -1,6 +1,6 @@
 # Cómo funciona la app hoy
 
-Estado al 24 de diciembre de 2026. Esta guía describe lo que la app **hace hoy**, sin inicio de sesión, sin pagos en línea y solo en tu computador. Lo que falta está al final.
+Estado al 25 de diciembre de 2026. Esta guía describe lo que la app **hace hoy**: pago en caja o por transferencia, sin inicio de sesión, sin pasarela de pagos en línea y solo en tu computador. Lo que falta está al final.
 
 ## 1. La idea en una frase
 
@@ -86,11 +86,15 @@ El celular del cliente se actualiza solo en cada paso
    - "Impuesto incluido en tus precios".
    - "Pedir propina".
    - "Los pedidos se preparan" (si hay etapa de preparación).
+   - **Cómo te pagan** (`#pagos`): pago en caja, transferencia, o ambos. Hasta 5 cuentas (Bancolombia, Nequi, Nu) con su QR opcional, y "Preparar antes de confirmar el pago". Muestra lo que verá el cliente.
 8. **Caja**: el tablero en vivo.
    - Cada pedido muestra su número, su punto de origen (Mesa 1, Barra…), los minutos que lleva, los productos y el total.
    - Botones según el estado: **Confirmar pago** → Preparar → Listo → Entregado.
+   - Insignias de pago: "Efectivo", "Transferencia", "Ya pagó · por verificar", "Sin pagar".
+   - Captura del cliente: miniatura y vista grande con "Busca $X · Pedido N". Avisa si es **igual** a la de otro pedido o si solo **se parece**.
+   - Transferencia: **Pago recibido**, **No llegó** (con motivo, que ve el cliente) y, si el local lo permite, **Preparar sin pago**. Los entregados sin pagar se quedan en la Caja hasta cobrarlos.
    - **Cancelar** pide un motivo.
-   - **Descartar pendientes** cancela de una vez los pedidos sin pagar de un punto.
+   - **Descartar pendientes** cancela de una vez los pedidos sin pagar de un punto, incluidos los que dijeron "Ya pagué" hace más de 30 minutos.
    - **Activar sonido** suena cuando llega un pedido.
    - Si se cae la conexión, aparece "Sin conexión. Los pedidos pueden no estar al día", y la Caja se reconecta sola.
 
@@ -101,16 +105,17 @@ El celular del cliente se actualiza solo en cada paso
 3. En **Checkout**:
    - Revisa su pedido y escribe su nombre.
    - Elige propina, si el local la pide.
-   - Hoy el pago es **en caja**. El pago en línea responde "no disponible" hasta que conectemos Wompi.
-4. Ve la **pantalla de seguimiento**: Pagar → Recibido → Preparando → Listo → Entregado. Se actualiza sola y le dice dónde esperar ("Quédate en Mesa 3").
-5. **Mis pedidos** guarda sus pedidos recientes en ese celular.
+   - Elige **Pagar en caja** o **Transferencia** (si el local tiene las dos).
+4. Si eligió transferencia, ve el monto y las cuentas del local con botones **Copiar**, el QR del banco y "En la descripción escribe: Pedido N". Luego toca **Ya pagué** y, si quiere, sube la captura. Si la caja dice "No llegó", ve el motivo y puede volver a avisar.
+5. Ve la **pantalla de seguimiento**: Pagar → Recibido → Preparando → Listo → Entregado. Se actualiza sola y le dice dónde esperar ("Quédate en Mesa 3").
+6. **Mis pedidos** guarda sus pedidos recientes en ese celular.
 
 ## 5. Estados del pedido
 
 | Estado | Qué significa |
 |---|---|
-| `awaiting_payment` | Pedido hecho, falta pagar en caja (tiene 20 min) |
-| `received` | Pago confirmado, el local lo recibió |
+| `awaiting_payment` | Pedido hecho, falta pagar (tiene 20 min; con "Ya pagué" espera a que la caja revise, máximo 2 horas) |
+| `received` | Pago confirmado (o la caja lo mandó a preparar sin pago), el local lo recibió |
 | `preparing` | En preparación (solo si el local prepara pedidos) |
 | `ready` | Listo para recoger o llevar |
 | `delivered` | Entregado (fin) |
@@ -122,7 +127,9 @@ Los estados solo cambian por la máquina de estados del servidor. Un salto invá
 ## 6. Reglas automáticas
 
 - **El servidor calcula los precios.** El celular envía productos y cantidades, nunca totales.
-- **Vencimiento:** un pedido sin pagar vence a los **20 minutos**.
+- **Vencimiento:** un pedido sin pagar vence a los **20 minutos**. Si el cliente tocó "Ya pagué", espera a la caja hasta **2 horas**.
+- **El pago lo confirma una persona del local.** La captura del cliente no confirma nada: solo ayuda a buscar la transferencia en la app del banco.
+- **Capturas de pago:** privadas (solo las ve la caja del local), máximo 3 por pedido y 3 "Ya pagué" por pedido, y se **borran a los 30 días**.
 - **Topes contra abuso:**
   - Máximo **5 pedidos sin pagar por punto QR** y **50 por local** (después: "demasiados pedidos pendientes").
   - Límite de pedidos por IP.
@@ -147,18 +154,19 @@ Los estados solo cambian por la máquina de estados del servidor. Un salto invá
 4. Agrega 2 productos (uno con opciones), escribe tu nombre y confirma el pedido.
 5. Confirma que el pedido aparece en la Caja **sin recargar**, con su mesa, y que suena.
 6. En la Caja, pulsa **Confirmar pago**, luego **Preparar**, **Listo** y **Entregado**. El celular debe avanzar solo en cada paso.
-7. En **Catálogo**, marca un producto como **agotado**. En el celular, recarga: ya no se puede pedir.
-8. En **Inicio**, cambia el local a **Cerrado**. El celular muestra el local cerrado.
-9. En **Diseño**, cambia el color y sube un logo. El celular lo muestra al recargar.
-10. Crea un local nuevo en `/panel` y sigue la guía hasta el QR final; haz un pedido de prueba con él.
-11. Opcional: `make smoke` hace todo lo anterior de forma automática.
+7. **Transferencia:** en **Ajustes → Cómo te pagan**, agrega tu cuenta y activa Transferencia. Pide desde el celular eligiendo Transferencia, transfiere $1.000 a tu propia cuenta, toca **Ya pagué** con la captura y revisa en la Caja la miniatura, **Pago recibido** y **No llegó**.
+8. En **Catálogo**, marca un producto como **agotado**. En el celular, recarga: ya no se puede pedir.
+9. En **Inicio**, cambia el local a **Cerrado**. El celular muestra el local cerrado.
+10. En **Diseño**, cambia el color y sube un logo. El celular lo muestra al recargar.
+11. Crea un local nuevo en `/panel` y sigue la guía hasta el QR final; haz un pedido de prueba con él.
+12. Opcional: `make smoke` hace todo lo anterior de forma automática, incluido el pago por transferencia.
 
 ## 8. Lo que todavía NO existe
 
 | Falta | Cuándo |
 |---|---|
 | **Inicio de sesión** (dueño y cajero) | Siguiente fase; hoy el panel está abierto solo en desarrollo |
-| **Pago en línea con Wompi** | Junto con el inicio de sesión; el plan está en `docs/WOMPI.md` |
+| **Pago en línea con Wompi** | Opcional, más adelante (la transferencia ya cubre el pago desde el celular); el plan está en `docs/WOMPI.md` |
 | **Publicar en internet (AWS)** | Después; la base está en `infra/` y `deploy/`, sin aplicar |
 | Revisión de seguridad final | Antes de publicar; los hallazgos están en `docs/SEGURIDAD-HALLAZGOS.md` |
 | Historial de ventas / reportes | No elegido aún |

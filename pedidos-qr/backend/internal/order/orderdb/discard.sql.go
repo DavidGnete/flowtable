@@ -14,27 +14,36 @@ import (
 
 const lockDiscardableOrders = `-- name: LockDiscardableOrders :many
 SELECT id, status, payment_method, total_cents, paid_at,
-       (expires_at < now())::bool AS past_expiry
+       (expires_at < now())::bool AS past_expiry,
+       (payment_claimed_at IS NOT NULL)::bool AS payment_claimed,
+       coalesce(payment_claimed_at < now() - interval '2 hours', false)::bool AS claim_stale
 FROM orders
 WHERE service_point_id = $1
   AND status = 'awaiting_payment'
-  AND payment_method = 'counter'
+  AND (payment_method = 'counter'
+       OR (payment_method = 'transfer'
+           AND (payment_claimed_at IS NULL
+                OR payment_claimed_at < now() - interval '30 minutes')))
   AND paid_at IS NULL
 ORDER BY created_at, id
 FOR UPDATE
 `
 
 type LockDiscardableOrdersRow struct {
-	ID            uuid.UUID
-	Status        OrderStatus
-	PaymentMethod PaymentMethod
-	TotalCents    int64
-	PaidAt        pgtype.Timestamptz
-	PastExpiry    bool
+	ID             uuid.UUID
+	Status         OrderStatus
+	PaymentMethod  PaymentMethod
+	TotalCents     int64
+	PaidAt         pgtype.Timestamptz
+	PastExpiry     bool
+	PaymentClaimed bool
+	ClaimStale     bool
 }
 
-// Pedidos del punto que esperan pago en caja y no están pagados. Mismas
-// columnas que LockOrder: la máquina de estados los cancela uno por uno.
+// Pedidos del punto que esperan pago (en caja, o por transferencia sin
+// "Ya pagué" o con un "Ya pagué" de hace más de 30 minutos, contracts.md
+// §6.4) y no están pagados. Mismas columnas que LockOrder: la máquina de
+// estados los cancela uno por uno.
 func (q *Queries) LockDiscardableOrders(ctx context.Context, servicePointID uuid.UUID) ([]LockDiscardableOrdersRow, error) {
 	rows, err := q.db.Query(ctx, lockDiscardableOrders, servicePointID)
 	if err != nil {
@@ -51,6 +60,8 @@ func (q *Queries) LockDiscardableOrders(ctx context.Context, servicePointID uuid
 			&i.TotalCents,
 			&i.PaidAt,
 			&i.PastExpiry,
+			&i.PaymentClaimed,
+			&i.ClaimStale,
 		); err != nil {
 			return nil, err
 		}

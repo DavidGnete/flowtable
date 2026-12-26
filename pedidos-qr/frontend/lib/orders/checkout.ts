@@ -3,7 +3,7 @@
 
 import type { CartLine } from "@/lib/cart/cart";
 
-import type { CreateOrderRequest, TipRequest } from "./types";
+import type { CheckoutPaymentMethod, CreateOrderRequest, TipRequest } from "./types";
 
 export const MAX_NAME = 40;
 export const MAX_ORDER_NOTES = 140;
@@ -70,11 +70,13 @@ export function buildOrderRequest(input: {
   tipCents: number;
   notes: string;
   lines: CartLine[];
+  /** Pago en caja si no se indica. */
+  paymentMethod?: CheckoutPaymentMethod;
 }): CreateOrderRequest {
   return {
     qrToken: input.qrToken,
     customerName: input.customerName.trim(),
-    paymentMethod: "counter",
+    paymentMethod: input.paymentMethod ?? "counter",
     tip: tipRequest(input.tip, input.tipCents),
     notes: input.notes.trim().slice(0, MAX_ORDER_NOTES),
     items: input.lines.map((l) => ({

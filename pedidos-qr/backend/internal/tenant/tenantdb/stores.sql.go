@@ -50,22 +50,25 @@ func (q *Queries) CreateStore(ctx context.Context, arg CreateStoreParams) (Creat
 
 const getPublicStore = `-- name: GetPublicStore :one
 SELECT id, name, business_type, currency, is_open, accepts_tips,
-       accepts_online, accepts_counter, has_preparation, theme
+       accepts_online, accepts_counter, accepts_transfer, prepare_before_payment,
+       has_preparation, theme
 FROM stores
 WHERE id = $1 AND is_active
 `
 
 type GetPublicStoreRow struct {
-	ID             uuid.UUID
-	Name           string
-	BusinessType   string
-	Currency       string
-	IsOpen         bool
-	AcceptsTips    bool
-	AcceptsOnline  bool
-	AcceptsCounter bool
-	HasPreparation bool
-	Theme          []byte
+	ID                   uuid.UUID
+	Name                 string
+	BusinessType         string
+	Currency             string
+	IsOpen               bool
+	AcceptsTips          bool
+	AcceptsOnline        bool
+	AcceptsCounter       bool
+	AcceptsTransfer      bool
+	PrepareBeforePayment bool
+	HasPreparation       bool
+	Theme                []byte
 }
 
 // Datos del local que ve el cliente. El id sale de resolve_qr, nunca de la petición.
@@ -81,6 +84,8 @@ func (q *Queries) GetPublicStore(ctx context.Context, id uuid.UUID) (GetPublicSt
 		&i.AcceptsTips,
 		&i.AcceptsOnline,
 		&i.AcceptsCounter,
+		&i.AcceptsTransfer,
+		&i.PrepareBeforePayment,
 		&i.HasPreparation,
 		&i.Theme,
 	)

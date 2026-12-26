@@ -52,27 +52,31 @@ func (s *service) board(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, b)
 }
 
-func (s *service) confirmCash(w http.ResponseWriter, r *http.Request) {
+// confirmPayment atiende confirm-payment y su alias confirm-cash.
+func (s *service) confirmPayment(w http.ResponseWriter, r *http.Request) {
 	who, ok := identity(w, r)
 	if !ok {
 		return
 	}
 	orderID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		writeError(w, r, s.log, "confirm cash", errOrderNotFound())
+		writeError(w, r, s.log, "confirm payment", errOrderNotFound())
 		return
 	}
-	out, err := ConfirmCash(r.Context(), s.pool, who, orderID)
+	out, err := ConfirmPayment(r.Context(), s.pool, who, orderID)
 	if err != nil {
-		writeError(w, r, s.log, "confirm cash", err)
+		writeError(w, r, s.log, "confirm payment", err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// ConfirmCash registra el pago en caja de un pedido y aplica el evento de
-// pago aprobado, en una transacción.
-func ConfirmCash(ctx context.Context, pool db.Beginner, who auth.Identity, orderID uuid.UUID) (BoardOrder, error) {
+// ConfirmPayment registra el pago (en caja o por transferencia) que una
+// persona del local confirmó (regla 3) y aplica el evento de pago aprobado,
+// en una transacción. Desde awaiting_payment o expired pasa a received; si el
+// pedido ya se preparó o entregó sin pagar, solo registra el pago. Los
+// comprobantes pendientes quedan aceptados.
+func ConfirmPayment(ctx context.Context, pool db.Beginner, who auth.Identity, orderID uuid.UUID) (BoardOrder, error) {
 	var out BoardOrder
 	err := db.WithTenant(ctx, pool, who.StoreID, func(tx pgx.Tx) error {
 		q := orderdb.New(tx)
@@ -84,17 +88,27 @@ func ConfirmCash(ctx context.Context, pool db.Beginner, who auth.Identity, order
 			return fmt.Errorf("lock order: %w", err)
 		}
 		if o.PaidAt.Valid {
-			return newAPIError(http.StatusConflict, "ALREADY_PAID", "Este pedido ya está pagado.")
+			return fromMachine(ErrAlreadyPaid)
 		}
-		if o.PaymentMethod != orderdb.PaymentMethodCounter ||
-			(o.Status != StatusAwaitingPayment && o.Status != StatusExpired) {
+		var prefix string
+		switch o.PaymentMethod {
+		case orderdb.PaymentMethodCounter:
+			prefix = "counter-"
+		case orderdb.PaymentMethodTransfer:
+			prefix = "transfer-"
+		default: // los pagos en línea los confirma la pasarela (fase 3)
+			return fromMachine(&TransitionError{From: o.Status, To: StatusReceived})
+		}
+		if o.Status == StatusCancelled {
+			// La máquina registraría el pago sin cambiar el estado (para la
+			// pasarela); desde la caja no tiene sentido cobrar un cancelado.
 			return fromMachine(&TransitionError{From: o.Status, To: StatusReceived})
 		}
 		// payments exige amount_cents > 0: un pedido gratis no deja pago.
 		if o.TotalCents > 0 {
-			if err := q.InsertCounterPayment(ctx, orderdb.InsertCounterPaymentParams{
+			if err := q.InsertManualPayment(ctx, orderdb.InsertManualPaymentParams{
 				OrderID:     o.ID,
-				Reference:   "counter-" + o.ID.String(),
+				Reference:   prefix + o.ID.String(),
 				AmountCents: o.TotalCents,
 				ConfirmedBy: who.UserID,
 			}); err != nil {
@@ -103,6 +117,9 @@ func ConfirmCash(ctx context.Context, pool db.Beginner, who auth.Identity, order
 		}
 		if _, err := applyLocked(ctx, q, who.StoreID, o, PaymentApproved(who.UserID, "Pago confirmado en caja")); err != nil {
 			return fromMachine(err)
+		}
+		if err := q.AcceptPendingProofs(ctx, o.ID); err != nil {
+			return fmt.Errorf("accept proofs: %w", err)
 		}
 		out, err = loadBoardOrder(ctx, q, o.ID)
 		return err

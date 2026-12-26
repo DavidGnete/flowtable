@@ -77,8 +77,8 @@ func TestAcquireDecodeBusy(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := acquireDecode(ctx); !errors.Is(err, errBusy) {
-		t.Fatalf("err = %v, want errBusy", err)
+	if _, err := acquireDecode(ctx); !errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v, want ErrBusy", err)
 	}
 	for _, r := range releases {
 		r()

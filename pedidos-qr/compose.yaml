@@ -56,6 +56,11 @@ services:
       # X-Forwarded-For. Tu equipo y los celulares entran por la puerta de
       # enlace de Docker y no pueden inventar su IP.
       TRUSTED_PROXIES: 172.30.240.10/32
+      # Prueba de carga (make load-capacity): cada usuario virtual dice su IP
+      # con X-Load-Test-IP. Apagado por defecto; solo en desarrollo local.
+      LOAD_TEST: ${LOAD_TEST:-false}
+      # Conexiones a la base que abre la API (para medir con más o menos).
+      DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

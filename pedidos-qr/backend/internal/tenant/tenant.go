@@ -96,15 +96,19 @@ func ResolveSlug(ctx context.Context, db tenantdb.DBTX, slug string) (uuid.UUID,
 
 // PublicStore son los datos del local que ve el cliente.
 type PublicStore struct {
-	Name           string      `json:"name"`
-	BusinessType   string      `json:"businessType"`
-	Currency       string      `json:"currency"`
-	IsOpen         bool        `json:"isOpen"`
-	AcceptsTips    bool        `json:"acceptsTips"`
-	AcceptsOnline  bool        `json:"acceptsOnline"`
-	AcceptsCounter bool        `json:"acceptsCounter"`
-	HasPreparation bool        `json:"hasPreparation"`
-	Theme          theme.Theme `json:"-"`
+	Name           string `json:"name"`
+	BusinessType   string `json:"businessType"`
+	Currency       string `json:"currency"`
+	IsOpen         bool   `json:"isOpen"`
+	AcceptsTips    bool   `json:"acceptsTips"`
+	AcceptsOnline  bool   `json:"acceptsOnline"`
+	AcceptsCounter bool   `json:"acceptsCounter"`
+	// AcceptsTransfer: el local recibe transferencias (Bancolombia, Nequi, Nu)
+	// y tiene al menos un medio de pago activo (lo garantiza owner-backend).
+	AcceptsTransfer      bool        `json:"acceptsTransfer"`
+	PrepareBeforePayment bool        `json:"prepareBeforePayment"`
+	HasPreparation       bool        `json:"hasPreparation"`
+	Theme                theme.Theme `json:"-"`
 }
 
 // GetPublicStore lee un local activo. storeID debe venir de una fuente
@@ -118,15 +122,17 @@ func GetPublicStore(ctx context.Context, db tenantdb.DBTX, storeID uuid.UUID) (P
 		return PublicStore{}, fmt.Errorf("get store: %w", err)
 	}
 	return PublicStore{
-		Name:           row.Name,
-		BusinessType:   row.BusinessType,
-		Currency:       row.Currency,
-		IsOpen:         row.IsOpen,
-		AcceptsTips:    row.AcceptsTips,
-		AcceptsOnline:  row.AcceptsOnline,
-		AcceptsCounter: row.AcceptsCounter,
-		HasPreparation: row.HasPreparation,
-		Theme:          theme.Resolve(row.Theme),
+		Name:                 row.Name,
+		BusinessType:         row.BusinessType,
+		Currency:             row.Currency,
+		IsOpen:               row.IsOpen,
+		AcceptsTips:          row.AcceptsTips,
+		AcceptsOnline:        row.AcceptsOnline,
+		AcceptsCounter:       row.AcceptsCounter,
+		AcceptsTransfer:      row.AcceptsTransfer,
+		PrepareBeforePayment: row.PrepareBeforePayment,
+		HasPreparation:       row.HasPreparation,
+		Theme:                theme.Resolve(row.Theme),
 	}, nil
 }
 

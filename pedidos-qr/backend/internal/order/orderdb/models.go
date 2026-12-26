@@ -147,8 +147,9 @@ func (ns NullOrderStatus) Value() (driver.Value, error) {
 type PaymentMethod string
 
 const (
-	PaymentMethodOnline  PaymentMethod = "online"
-	PaymentMethodCounter PaymentMethod = "counter"
+	PaymentMethodOnline   PaymentMethod = "online"
+	PaymentMethodCounter  PaymentMethod = "counter"
+	PaymentMethodTransfer PaymentMethod = "transfer"
 )
 
 func (e *PaymentMethod) Scan(src any) error {
@@ -275,6 +276,49 @@ func (ns NullPointKind) Value() (driver.Value, error) {
 	return string(ns.PointKind), nil
 }
 
+type ProofStatus string
+
+const (
+	ProofStatusPending  ProofStatus = "pending"
+	ProofStatusAccepted ProofStatus = "accepted"
+	ProofStatusRejected ProofStatus = "rejected"
+)
+
+func (e *ProofStatus) Scan(src any) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = ProofStatus(s)
+	case string:
+		*e = ProofStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for ProofStatus: %T", src)
+	}
+	return nil
+}
+
+type NullProofStatus struct {
+	ProofStatus ProofStatus
+	Valid       bool // Valid is true if ProofStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullProofStatus) Scan(value any) error {
+	if value == nil {
+		ns.ProofStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.ProofStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullProofStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.ProofStatus), nil
+}
+
 type Category struct {
 	ID       uuid.UUID
 	StoreID  uuid.UUID
@@ -310,27 +354,30 @@ type ModifierGroup struct {
 }
 
 type Order struct {
-	ID             uuid.UUID
-	StoreID        uuid.UUID
-	ServicePointID uuid.UUID
-	PointLabel     string
-	Fulfillment    Fulfillment
-	BusinessDate   pgtype.Date
-	Number         int32
-	TrackingToken  string
-	IdempotencyKey uuid.UUID
-	CustomerName   string
-	Notes          string
-	Status         OrderStatus
-	PaymentMethod  PaymentMethod
-	SubtotalCents  int64
-	TaxCents       int64
-	TipCents       int64
-	TotalCents     int64
-	LatePayment    bool
-	ExpiresAt      time.Time
-	PaidAt         pgtype.Timestamptz
-	CreatedAt      time.Time
+	ID                    uuid.UUID
+	StoreID               uuid.UUID
+	ServicePointID        uuid.UUID
+	PointLabel            string
+	Fulfillment           Fulfillment
+	BusinessDate          pgtype.Date
+	Number                int32
+	TrackingToken         string
+	IdempotencyKey        uuid.UUID
+	CustomerName          string
+	Notes                 string
+	Status                OrderStatus
+	PaymentMethod         PaymentMethod
+	SubtotalCents         int64
+	TaxCents              int64
+	TipCents              int64
+	TotalCents            int64
+	LatePayment           bool
+	ExpiresAt             time.Time
+	PaidAt                pgtype.Timestamptz
+	CreatedAt             time.Time
+	PaymentClaimedAt      pgtype.Timestamptz
+	PaymentRejectedAt     pgtype.Timestamptz
+	PaymentRejectedReason string
 }
 
 type OrderCounter struct {
@@ -398,6 +445,21 @@ type PaymentEvent struct {
 	ReceivedAt time.Time
 }
 
+type PaymentProof struct {
+	ID                uuid.UUID
+	StoreID           uuid.UUID
+	OrderID           uuid.UUID
+	ImageKey          string
+	Sha256            []byte
+	Dhash             int64
+	Status            ProofStatus
+	RejectReason      string
+	CreatedAt         time.Time
+	ReviewedAt        pgtype.Timestamptz
+	DuplicateOfNumber *int32
+	DuplicateKind     *string
+}
+
 type Product struct {
 	ID              uuid.UUID
 	StoreID         uuid.UUID
@@ -432,22 +494,39 @@ type Session struct {
 }
 
 type Store struct {
-	ID             uuid.UUID
-	Slug           string
-	Name           string
-	BusinessType   string
-	Currency       string
-	Timezone       string
-	TaxLabel       string
-	DefaultTaxBps  int32
-	HasPreparation bool
-	AcceptsTips    bool
-	AcceptsOnline  bool
-	AcceptsCounter bool
-	IsOpen         bool
-	IsActive       bool
-	Theme          []byte
-	CreatedAt      time.Time
+	ID                   uuid.UUID
+	Slug                 string
+	Name                 string
+	BusinessType         string
+	Currency             string
+	Timezone             string
+	TaxLabel             string
+	DefaultTaxBps        int32
+	HasPreparation       bool
+	AcceptsTips          bool
+	AcceptsOnline        bool
+	AcceptsCounter       bool
+	IsOpen               bool
+	IsActive             bool
+	Theme                []byte
+	CreatedAt            time.Time
+	AcceptsTransfer      bool
+	PrepareBeforePayment bool
+}
+
+type StorePaymentMethod struct {
+	ID            uuid.UUID
+	StoreID       uuid.UUID
+	Provider      string
+	AccountType   string
+	AccountNumber string
+	HolderName    string
+	QrImageKey    *string
+	Note          string
+	Position      int32
+	IsActive      bool
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type User struct {

@@ -29,6 +29,10 @@ export type PublicStore = {
   acceptsTips: boolean;
   acceptsOnline: boolean;
   acceptsCounter: boolean;
+  /** Recibe transferencias (Bancolombia, Nequi, Nu). Las cuentas llegan en el seguimiento, no aquí (contracts.md §6.1). */
+  acceptsTransfer?: boolean;
+  /** La cocina puede preparar antes de confirmar el pago. */
+  prepareBeforePayment?: boolean;
   hasPreparation: boolean;
 };
 

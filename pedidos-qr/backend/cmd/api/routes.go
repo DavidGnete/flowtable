@@ -11,6 +11,7 @@ import (
 
 	"pedidos-qr/backend/internal/auth"
 	"pedidos-qr/backend/internal/catalog"
+	"pedidos-qr/backend/internal/city"
 	"pedidos-qr/backend/internal/media"
 	"pedidos-qr/backend/internal/order"
 	"pedidos-qr/backend/internal/platform/config"
@@ -38,6 +39,8 @@ func routes(d deps) func(chi.Router) {
 			order.PublicRoutes(r, d.pool, d.log, d.media)
 			realtime.PublicRoutes(r, d.hub, d.pool, d.log)
 			media.PublicRoutes(r, d.media, d.log)
+			// Plataforma: regiones, lugares, eventos, descubrir y sitemap (N1).
+			city.PublicRoutes(r, d.pool, d.log)
 		})
 
 		r.Route("/panel", func(r chi.Router) {

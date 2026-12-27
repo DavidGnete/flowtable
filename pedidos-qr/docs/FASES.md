@@ -1,5 +1,7 @@
 # Fases de construcción
 
+> **Nota (27 de diciembre de 2026):** Wompi y el pago en línea quedaron descartados. El menú digital cobra en caja o por transferencia directa al local, y una persona del local confirma el pago. Las secciones de pasarela y webhooks de este documento son históricas: no se construyen.
+
 Copia un prompt a la vez en Claude Code. No pases a la siguiente fase hasta cumplir el criterio de aceptación, y haz un commit al cerrar cada una. Usa el modo de plan al comenzar cada fase.
 
 ## Fase 0. Base del proyecto

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Chat con Mirador Las Cometas</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5D4B}a:hover{color:#083F33}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #FFFFFF; color: #17231F; font-family: 'Atkinson Hyperlegible', sans-serif; display: flex; flex-direction: column">
+<header style="background: #F7D560; padding: 12px 20px 16px; display: flex; flex-direction: column; gap: 2px"><div style="display: flex; justify-content: space-between"><a href="Gratis.dc.html" style="min-height: 44px; display: flex; align-items: center; color: #0B4A3C; font-size: 16px">Ver perfil</a><button type="button" style="min-height: 44px; border: 0; background: transparent; padding: 0; color: #0B4A3C; font: 400 16px 'Atkinson Hyperlegible', sans-serif; text-decoration: underline; cursor: pointer">Reportar</button></div><h1 style="margin: 0; font-family: Gabarito, sans-serif; font-weight: 800; font-size: 26px; line-height: 1.1">Mirador Las Cometas</h1></header>
+<p style="margin: 0; padding: 12px 20px; background: #E3EEE8; font-size: 15px; line-height: 1.4">Esta conversación es privada. La plataforma no cobra ni recibe dinero: si acuerdas un pago, confirma antes con quién hablas.</p>
+<main aria-live="polite" style="flex-grow: 1; min-height: 0; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ mensajes }}" as="m" hint-placeholder-count="4"><div style="max-width: 270px; align-self: {{ m.lado }}; background: {{ m.fondo }}; color: {{ m.tinta }}; border-radius: 16px; padding: 12px 15px; font-size: 17px; line-height: 1.4">{{ m.t }}</div></sc-for>
+</main>
+<div style="padding: 12px 20px 20px; display: flex; gap: 10px; border-top: 1px solid #D9DEDA"><label style="flex-grow: 1; min-width: 0"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Tu mensaje</span><input type="text" value="{{ texto }}" onChange="{{ escribir }}" placeholder="Escribe un mensaje" style="width: 100%; height: 52px; box-sizing: border-box; border: 1px solid #7B8A84; border-radius: 14px; padding: 0 16px; font: 400 17px 'Atkinson Hyperlegible', sans-serif; color: #17231F"></label><button type="button" onClick="{{ enviar }}" style="flex: none; height: 52px; padding: 0 18px; border: 0; border-radius: 14px; background: #0B5D4B; color: #FFFFFF; font: 700 17px 'Atkinson Hyperlegible', sans-serif; cursor: pointer">Enviar</button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const texto = st.texto ?? '';
+    const nuevos = st.nuevos ?? [];
+    const base = [[1, 'Hola, ¿el sábado se puede entrar con mascotas?'], [0, 'Hola, sí. Solo deben ir con correa.'], [1, '¿Hay dónde parquear?'], [0, 'Hay parqueadero público a una cuadra. Los sábados se llena después de las 3.']];
+    const mensajes = base.concat(nuevos.map((t) => [1, t])).map(([yo, t]) => ({ t, lado: yo ? 'flex-end' : 'flex-start', fondo: yo ? '#0B5D4B' : '#E3EEE8', tinta: yo ? '#FFFFFF' : '#17231F' }));
+    return { mensajes, texto, escribir: (e) => this.setState({ texto: e.target.value }), enviar: () => { if (texto.trim()) this.setState({ nuevos: nuevos.concat(texto.trim()), texto: '' }); } };
+  }
+}
+</script>
+</body>
+</html>

@@ -36,7 +36,7 @@ Colombia, tratando de "tú". Nada de jerga técnica para el dueño.
 - El **login, los roles y el equipo pasan a la última fase de producto**.
   Mientras tanto el panel usa el **modo de desarrollo sin login** (abajo).
 - El **autoservicio del dueño** (antes fase 4) entra en esta fase.
-- El **pago en línea con Wompi** sigue siendo la fase siguiente. Aquí solo
+- El **pago en línea con Wompi** quedó descartado (27-dic-2026). Aquí solo
   hay pago en caja (`payment_method = counter`).
 
 ## Modo de desarrollo sin login (temporal)

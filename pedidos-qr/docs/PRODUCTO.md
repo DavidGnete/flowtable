@@ -1,5 +1,7 @@
 # Producto
 
+> **Nota (27 de diciembre de 2026):** Wompi y el pago en línea quedaron descartados. El menú digital cobra en caja o por transferencia directa al local, y una persona del local confirma el pago. Las secciones de pasarela y webhooks de este documento son históricas: no se construyen.
+
 ## Problema
 En horas pico el cliente hace fila para pedir y para pagar. El local pierde ventas y ocupa personal en tomar pedidos y cobrar.
 

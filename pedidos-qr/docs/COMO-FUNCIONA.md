@@ -166,7 +166,6 @@ Los estados solo cambian por la máquina de estados del servidor. Un salto invá
 | Falta | Cuándo |
 |---|---|
 | **Inicio de sesión** (dueño y cajero) | Siguiente fase; hoy el panel está abierto solo en desarrollo |
-| **Pago en línea con Wompi** | Opcional, más adelante (la transferencia ya cubre el pago desde el celular); el plan está en `docs/WOMPI.md` |
 | **Publicar en internet (AWS)** | Después; la base está en `infra/` y `deploy/`, sin aplicar |
 | Revisión de seguridad final | Antes de publicar; los hallazgos están en `docs/SEGURIDAD-HALLAZGOS.md` |
 | Historial de ventas / reportes | No elegido aún |
@@ -174,7 +173,7 @@ Los estados solo cambian por la máquina de estados del servidor. Un salto invá
 
 ### Detalles conocidos, por decidir
 
-- Un pedido **vencido** desaparece de la Caja. El estado "Pago tardío" solo tendrá sentido con Wompi.
+- Un pedido **vencido** desaparece de la Caja. El estado "Pago tardío" queda solo para un pago confirmado después de vencer.
 - Si un pedido vencido se paga después, el celular del cliente se entera solo al recargar.
 - La Caja vacía no avisa si el local está cerrado.
 - Al cerrar la hoja de un producto, la pestaña de categoría activa a veces no coincide con la parte visible del catálogo.

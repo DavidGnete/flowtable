@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Medellín</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+body{margin:0}
+a{color:#0B5D4B}a:hover{color:#083F33}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1420px; box-sizing: border-box; background: #FFFFFF; color: #17231F; font-family: 'Atkinson Hyperlegible', sans-serif">
+<div style="padding: 0 20px; height: 60px; display: flex; align-items: center; justify-content: space-between"><span style="font-family: Gabarito, sans-serif; font-weight: 700; font-size: 17px">[Nombre]</span><a href="Crear.dc.html" style="min-height: 44px; display: flex; align-items: center; font-size: 16px; font-weight: 700">Publicar mi lugar</a></div>
+<svg role="img" aria-label="Medellín entre montañas, con edificios, casas de ladrillo y un cable aéreo" viewBox="0 0 390 250" width="390" height="250" style="display: block">
+<rect width="390" height="250" fill="#BFE0EA"></rect><circle cx="58" cy="46" r="22" fill="#F2B705"></circle>
+<path d="M0 120 L80 52 L150 104 L236 34 L390 118 V250 H0Z" fill="#4E8F6E"></path><path d="M0 160 Q110 108 210 150 T390 136 V250 H0Z" fill="#0B5D4B"></path>
+<path d="M150 104 L390 36" stroke="#17231F" stroke-width="2.5"></path><path d="M328 54 V150" stroke="#17231F" stroke-width="5"></path>
+<g fill="#C8372D"><rect x="206" y="94" width="28" height="22" rx="4"></rect><rect x="274" y="75" width="28" height="22" rx="4"></rect></g><g fill="#BFE0EA"><rect x="210" y="98" width="20" height="8"></rect><rect x="278" y="79" width="20" height="8"></rect></g><path d="M220 84 V94 M288 65 V75" stroke="#17231F" stroke-width="2.5"></path>
+<rect x="18" y="128" width="46" height="122" fill="#FFFFFF"></rect><rect x="70" y="98" width="42" height="152" fill="#1F4FA3"></rect><path d="M118 250 V122 L141 88 L164 122 V250Z" fill="#F7D560"></path><rect x="170" y="142" width="54" height="108" fill="#C8372D"></rect><rect x="230" y="160" width="44" height="90" fill="#FFFFFF"></rect><rect x="280" y="146" width="50" height="104" fill="#D98A2B"></rect><rect x="336" y="166" width="54" height="84" fill="#8CC7D6"></rect>
+<g fill="#1F4FA3"><path d="M26 140h10v14H26zM46 140h10v14H46zM26 166h10v14H26zM46 166h10v14H46zM26 192h10v14H26zM46 192h10v14H46zM238 172h10v14h-10zM256 172h10v14h-10zM238 198h10v14h-10zM256 198h10v14h-10z"></path></g><g fill="#F7D560"><path d="M78 110h10v12H78zM94 110h10v12H94zM78 134h10v12H78zM94 134h10v12H94zM78 158h10v12H78zM94 158h10v12H94zM78 182h10v12H78zM94 182h10v12H94zM180 156h12v14h-12zM202 156h12v14h-12zM180 184h12v14h-12zM202 184h12v14h-12zM290 160h12v14h-12zM310 160h12v14h-12zM290 188h12v14h-12zM310 188h12v14h-12z"></path></g>
+<rect y="222" width="390" height="28" fill="#D9DEDA"></rect><path d="M0 236 H390" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="18 12"></path>
+</svg>
+<div style="padding: 24px 20px 40px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 12px"><h1 style="margin: 0; font-family: Gabarito, sans-serif; font-weight: 800; font-size: 46px; line-height: 1; letter-spacing: -0.5px">Medellín</h1><a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: flex-end; font-size: 16px">Cambiar ciudad</a></div>
+<div role="group" aria-label="Qué quieres ver" style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{ filtros }}" as="f" hint-placeholder-count="5"><button type="button" aria-pressed="{{ f.activo }}" onClick="{{ f.elegir }}" style="min-height: 44px; padding: 0 15px; border: 0; border-radius: 22px; background: {{ f.fondo }}; color: {{ f.tinta }}; font: 700 16px 'Atkinson Hyperlegible', sans-serif; cursor: pointer">{{ f.nombre }}</button></sc-for></div>
+<div style="display: flex; flex-direction: column; gap: 20px">
+<sc-if value="{{ eventos }}" hint-placeholder-val="{{ true }}"><a href="Gratis.dc.html" style="display: flex; gap: 16px; align-items: center; text-decoration: none; color: #17231F"><svg aria-hidden="true" viewBox="0 0 104 104" width="104" height="104" style="flex: none; border-radius: 14px"><rect width="104" height="104" fill="#1F4FA3"></rect><circle cx="52" cy="44" r="21" fill="#F2B705"></circle><path d="M0 74 Q26 58 52 74 T104 74 V104 H0Z" fill="#C8372D"></path><path d="M18 20l6 6M80 16l-6 8M88 48h8M10 50h8" stroke="#FFFFFF" stroke-width="4"></path></svg><span style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 15px; font-weight: 700; color: #B02C23">Sábado 16 de enero, 4 p. m.</span><strong style="font-family: Gabarito, sans-serif; font-size: 20px; line-height: 1.15">Festival de cometas</strong><span style="font-size: 16px; color: #44534D">Mirador Las Cometas</span></span></a></sc-if>
+<sc-if value="{{ comer }}" hint-placeholder-val="{{ true }}"><a href="Premium.dc.html" style="display: flex; gap: 16px; align-items: center; text-decoration: none; color: #17231F"><svg aria-hidden="true" viewBox="0 0 104 104" width="104" height="104" style="flex: none; border-radius: 14px"><rect width="104" height="104" fill="#7A1F2B"></rect><circle cx="52" cy="52" r="37" fill="#FFFFFF"></circle><circle cx="52" cy="52" r="28" fill="#F3F6F5"></circle><ellipse cx="43" cy="45" rx="16" ry="11" fill="#8A3B24"></ellipse><ellipse cx="62" cy="53" rx="12" ry="15" fill="#F7E9C0"></ellipse><circle cx="45" cy="65" r="10" fill="#F2B705"></circle></svg><span style="display: flex; flex-direction: column; gap: 4px"><strong style="font-family: Gabarito, sans-serif; font-size: 20px; line-height: 1.15">Fonda La Palma</strong><span style="font-size: 16px; color: #44534D">Comida típica en Laureles</span><span style="font-size: 16px; font-weight: 700; color: #0B5D4B">Abierto hasta las 9 p. m.</span></span></a></sc-if>
+<sc-if value="{{ dormir }}" hint-placeholder-val="{{ true }}"><a href="Gratis.dc.html" style="display: flex; gap: 16px; align-items: center; text-decoration: none; color: #17231F"><svg aria-hidden="true" viewBox="0 0 104 104" width="104" height="104" style="flex: none; border-radius: 14px"><rect width="104" height="104" fill="#8CC7D6"></rect><path d="M8 40 L52 14 L96 40Z" fill="#C8372D"></path><rect x="16" y="38" width="72" height="66" fill="#FFFFFF"></rect><path d="M26 48h14v18H26zM64 48h14v18H64zM45 76h14v28H45z" fill="#1F4FA3"></path><path d="M20 66H84" stroke="#0B5D4B" stroke-width="4"></path></svg><span style="display: flex; flex-direction: column; gap: 4px"><strong style="font-family: Gabarito, sans-serif; font-size: 20px; line-height: 1.15">Hotel Los Balcones</strong><span style="font-size: 16px; color: #44534D">Casa de dos pisos en El Poblado</span></span></a></sc-if>
+<sc-if value="{{ visitar }}" hint-placeholder-val="{{ true }}"><a href="Gratis.dc.html" style="display: flex; gap: 16px; align-items: center; text-decoration: none; color: #17231F"><svg aria-hidden="true" viewBox="0 0 104 104" width="104" height="104" style="flex: none; border-radius: 14px"><rect width="104" height="104" fill="#F7D560"></rect><path d="M0 74 L36 38 L66 66 L84 52 L104 70 V104 H0Z" fill="#4E8F6E"></path><path d="M66 12 L84 30 L68 50 L52 28Z" fill="#C8372D"></path><path d="M68 50 Q60 66 74 76" stroke="#17231F" stroke-width="2.5" fill="none"></path></svg><span style="display: flex; flex-direction: column; gap: 4px"><strong style="font-family: Gabarito, sans-serif; font-size: 20px; line-height: 1.15">Mirador Las Cometas</strong><span style="font-size: 16px; color: #44534D">Vista de la ciudad y zona verde</span></span></a></sc-if>
+<sc-if value="{{ comer }}" hint-placeholder-val="{{ true }}"><a href="Premium.dc.html" style="display: flex; gap: 16px; align-items: center; text-decoration: none; color: #17231F"><svg aria-hidden="true" viewBox="0 0 104 104" width="104" height="104" style="flex: none; border-radius: 14px"><rect width="104" height="104" fill="#D98A2B"></rect><path d="M26 42 H72 V66 a20 20 0 0 1 -20 20 H46 a20 20 0 0 1 -20 -20Z" fill="#FFFFFF"></path><path d="M72 48 h6 a10 10 0 0 1 0 20 h-6" fill="none" stroke="#FFFFFF" stroke-width="6"></path><path d="M40 32 q-6 -8 0 -16 M56 32 q-6 -8 0 -16" fill="none" stroke="#FFFFFF" stroke-width="4"></path></svg><span style="display: flex; flex-direction: column; gap: 4px"><strong style="font-family: Gabarito, sans-serif; font-size: 20px; line-height: 1.15">Café El Beneficio</strong><span style="font-size: 16px; color: #44534D">Café de la región en Manila</span></span></a></sc-if>
+</div>
+<section style="display: flex; flex-direction: column; gap: 12px; margin-top: 8px"><h2 style="margin: 0; font-family: Gabarito, sans-serif; font-weight: 700; font-size: 26px">En el mapa</h2>
+<svg role="img" aria-label="Mapa de la ciudad con los lugares publicados" viewBox="0 0 350 190" width="350" height="190" style="display: block; border-radius: 14px"><rect width="350" height="190" fill="#E3EEE8"></rect><path d="M170 -10 Q150 60 178 100 T166 200" fill="none" stroke="#8CC7D6" stroke-width="16"></path><path d="M0 50 H350 M0 100 H350 M0 150 H350 M50 0 V190 M110 0 V190 M230 0 V190 M296 0 V190" stroke="#FFFFFF" stroke-width="8"></path><g stroke="#FFFFFF" stroke-width="3"><circle cx="84" cy="96" r="12" fill="#7A1F2B"></circle><circle cx="252" cy="126" r="12" fill="#1F4FA3"></circle><circle cx="300" cy="44" r="12" fill="#0B5D4B"></circle><circle cx="226" cy="84" r="12" fill="#D98A2B"></circle></g></svg></section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1420}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const f = (this.state && this.state.f) || 'todo';
+    const filtros = [['todo', 'Todo'], ['comer', 'Restaurantes'], ['dormir', 'Hoteles'], ['visitar', 'Sitios'], ['eventos', 'Eventos']].map(([id, nombre]) => ({ nombre, activo: f === id, fondo: f === id ? '#17231F' : '#E3EEE8', tinta: f === id ? '#FFFFFF' : '#17231F', elegir: () => this.setState({ f: id }) }));
+    const ve = (id) => f === 'todo' || f === id;
+    return { filtros, comer: ve('comer'), dormir: ve('dormir'), visitar: ve('visitar'), eventos: ve('eventos') };
+  }
+}
+</script>
+</body>
+</html>

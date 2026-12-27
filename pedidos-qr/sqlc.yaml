@@ -1,6 +1,9 @@
 # Un paquete generado por módulo: cada módulo es dueño de sus consultas.
-# Las tablas sin RLS (stores, users, sessions, memberships) solo se consultan
-# desde tenant y auth (ver docs/ARQUITECTURA.md).
+# Las tablas sin RLS (users, sessions, memberships) solo se consultan desde
+# tenant y auth (ver docs/ARQUITECTURA.md). stores se consulta desde tenant,
+# auth y place: place lee solo sus columnas públicas y siempre con
+# status = 'published' (contracts.md N1.1). departments y cities (sin RLS,
+# solo lectura para app_api) los lee city; place_types, place.
 #
 # Las opciones comunes se definen una vez (&go) y cada módulo las reutiliza (*go).
 version: "2"
@@ -47,3 +50,30 @@ sql:
         <<: *go
         package: orderdb
         out: backend/internal/order/orderdb
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/city
+    gen:
+      go:
+        <<: *go
+        package: citydb
+        out: backend/internal/city/citydb
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/place
+    gen:
+      go:
+        <<: *go
+        package: placedb
+        out: backend/internal/place/placedb
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries/event
+    gen:
+      go:
+        <<: *go
+        package: eventdb
+        out: backend/internal/event/eventdb

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Publicar un lugar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;700;800&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; min-height: 1170px; box-sizing: border-box; background: {{ fondo }}; color: {{ tinta }}; font-family: 'Atkinson Hyperlegible', sans-serif; padding: 26px 20px 28px; display: flex; flex-direction: column; gap: 24px">
+<h1 style="margin: 0; font-size: 17px; font-weight: 700">Publica tu lugar en Medellín</h1>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 16px">Nombre<input type="text" value="{{ nombre }}" onChange="{{ cambiarNombre }}" style="width: 100%; box-sizing: border-box; border: 0; border-bottom: 2px solid currentColor; background: transparent; color: inherit; padding: 4px 0 8px; font: 800 36px Gabarito, sans-serif; letter-spacing: -0.5px"></label>
+<div role="group" aria-label="Tipo de lugar" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><sc-for list="{{ tipos }}" as="t" hint-placeholder-count="4"><button type="button" aria-pressed="{{ t.activo }}" onClick="{{ t.elegir }}" style="min-height: 48px; border: 2px solid {{ t.borde }}; border-radius: 14px; background: {{ t.bg }}; color: {{ t.color }}; font: 700 16px 'Atkinson Hyperlegible', sans-serif; cursor: pointer">{{ t.nombre }}</button></sc-for></div>
+<div style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 16px">Color de tu página</span><div role="group" aria-label="Color de tu página" style="display: flex; gap: 12px"><sc-for list="{{ temas }}" as="c" hint-placeholder-count="5"><button type="button" aria-label="{{ c.nombre }}" aria-pressed="{{ c.activo }}" onClick="{{ c.elegir }}" style="width: 48px; height: 48px; border-radius: 24px; border: 3px solid {{ c.aro }}; box-shadow: inset 0 0 0 3px {{ fondo }}; background: {{ c.fondo }}; cursor: pointer"></button></sc-for></div></div>
+<div style="display: flex; flex-direction: column; gap: 10px"><span style="font-size: 16px">Fotos (3 en el plan gratis)</span><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+<svg role="img" aria-label="Foto cargada" viewBox="0 0 110 110" width="110" height="110" style="display: block; border-radius: 14px"><rect width="110" height="110" fill="#8CC7D6"></rect><path d="M0 74 L34 44 L62 68 L84 50 L110 72 V110 H0Z" fill="#4E8F6E"></path><circle cx="82" cy="26" r="11" fill="#F2B705"></circle></svg>
+<button type="button" aria-label="Agregar segunda foto" style="height: 110px; border: 2px dashed currentColor; border-radius: 14px; background: transparent; color: inherit; font: 700 30px Gabarito, sans-serif; cursor: pointer">+</button><button type="button" aria-label="Agregar tercera foto" style="height: 110px; border: 2px dashed currentColor; border-radius: 14px; background: transparent; color: inherit; font: 700 30px Gabarito, sans-serif; cursor: pointer">+</button></div></div>
+<label style="display: flex; flex-direction: column; gap: 8px; font-size: 16px">Cuéntale a la gente cómo es<textarea rows="3" placeholder="Qué ofreces, para quién es y qué lo hace distinto" style="width: 100%; box-sizing: border-box; border: 0; border-radius: 14px; padding: 14px; background: #FFFFFF; color: #17231F; font: 400 17px 'Atkinson Hyperlegible', sans-serif; resize: none"></textarea></label>
+<label style="display: flex; flex-direction: column; gap: 8px; font-size: 16px">Horario<input type="text" placeholder="Lunes a sábado, 8 a. m. a 6 p. m." style="width: 100%; height: 52px; box-sizing: border-box; border: 0; border-radius: 14px; padding: 0 14px; background: #FFFFFF; color: #17231F; font: 400 17px 'Atkinson Hyperlegible', sans-serif"></label>
+<div style="display: flex; flex-direction: column; gap: 8px"><label style="display: flex; flex-direction: column; gap: 8px; font-size: 16px">Dirección<input type="text" placeholder="Busca y mueve el punto en el mapa" style="width: 100%; height: 52px; box-sizing: border-box; border: 0; border-radius: 14px; padding: 0 14px; background: #FFFFFF; color: #17231F; font: 400 17px 'Atkinson Hyperlegible', sans-serif"></label>
+<svg role="img" aria-label="Mapa para ubicar el lugar" viewBox="0 0 350 130" width="350" height="130" style="display: block; border-radius: 14px"><rect width="350" height="130" fill="#E3EEE8"></rect><path d="M0 40H350M0 92H350M70 0V130M160 0V130M260 0V130" stroke="#FFFFFF" stroke-width="9"></path><path d="M182 84 c-16 -19 -19 -26 -19 -35 a19 19 0 0 1 38 0 c0 9 -3 16 -19 35Z" fill="#C8372D"></path><circle cx="182" cy="49" r="7" fill="#FFFFFF"></circle></svg></div>
+<a href="Panel.dc.html" style="margin-top: auto; min-height: 58px; display: flex; align-items: center; justify-content: center; background: {{ boton }}; color: {{ botonTinta }}; border-radius: 14px; text-decoration: none; font-weight: 700; font-size: 18px">Publicar gratis</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1170}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const lista = [
+      { id: 'verde', nombre: 'Verde montaña', fondo: '#0B5D4B', tinta: '#FFFFFF' },
+      { id: 'amarillo', nombre: 'Amarillo', fondo: '#F7D560', tinta: '#17231F' },
+      { id: 'vino', nombre: 'Vino', fondo: '#7A1F2B', tinta: '#FFFFFF' },
+      { id: 'azul', nombre: 'Azul', fondo: '#1F4FA3', tinta: '#FFFFFF' },
+      { id: 'cielo', nombre: 'Cielo', fondo: '#BFE0EA', tinta: '#17231F' }
+    ];
+    const t = lista.find((x) => x.id === (st.tema ?? 'verde'));
+    const tipo = st.tipo ?? 'Sitio turístico';
+    const claro = t.tinta === '#FFFFFF';
+    return {
+      fondo: t.fondo, tinta: t.tinta, boton: claro ? '#F2B705' : '#17231F', botonTinta: claro ? '#17231F' : '#FFFFFF',
+      nombre: st.nombre ?? 'Finca El Cafetal', cambiarNombre: (e) => this.setState({ nombre: e.target.value }),
+      tipos: ['Restaurante', 'Hotel', 'Sitio turístico', 'Evento'].map((n) => ({ nombre: n, activo: n === tipo, borde: t.tinta, bg: n === tipo ? t.tinta : 'transparent', color: n === tipo ? t.fondo : t.tinta, elegir: () => this.setState({ tipo: n }) })),
+      temas: lista.map((x) => ({ ...x, activo: x.id === t.id, aro: x.id === t.id ? t.tinta : 'transparent', elegir: () => this.setState({ tema: x.id }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

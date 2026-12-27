@@ -232,6 +232,50 @@ func (ns NullPaymentStatus) Value() (driver.Value, error) {
 	return string(ns.PaymentStatus), nil
 }
 
+type PlaceStatus string
+
+const (
+	PlaceStatusDraft     PlaceStatus = "draft"
+	PlaceStatusInReview  PlaceStatus = "in_review"
+	PlaceStatusPublished PlaceStatus = "published"
+	PlaceStatusSuspended PlaceStatus = "suspended"
+)
+
+func (e *PlaceStatus) Scan(src any) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = PlaceStatus(s)
+	case string:
+		*e = PlaceStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for PlaceStatus: %T", src)
+	}
+	return nil
+}
+
+type NullPlaceStatus struct {
+	PlaceStatus PlaceStatus
+	Valid       bool // Valid is true if PlaceStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullPlaceStatus) Scan(value any) error {
+	if value == nil {
+		ns.PlaceStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.PlaceStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullPlaceStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.PlaceStatus), nil
+}
+
 type PointKind string
 
 const (
@@ -325,6 +369,65 @@ type Category struct {
 	Name     string
 	Position int32
 	IsActive bool
+}
+
+type City struct {
+	ID           uuid.UUID
+	DepartmentID uuid.UUID
+	DaneCode     string
+	Name         string
+	Slug         string
+	Summary      string
+	CoverKey     *string
+	Lat          pgtype.Numeric
+	Lng          pgtype.Numeric
+	IsPublished  bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type Department struct {
+	ID          uuid.UUID
+	DaneCode    string
+	Name        string
+	Slug        string
+	Summary     string
+	IsPublished bool
+	CreatedAt   time.Time
+}
+
+type Event struct {
+	ID          uuid.UUID
+	CityID      uuid.UUID
+	StoreID     *uuid.UUID
+	OwnerUserID *uuid.UUID
+	Slug        string
+	Title       string
+	Description string
+	HostName    string
+	StartsAt    time.Time
+	EndsAt      time.Time
+	Timezone    string
+	VenueName   string
+	Address     string
+	Lat         pgtype.Numeric
+	Lng         pgtype.Numeric
+	PageColor   string
+	Status      PlaceStatus
+	PublishedAt pgtype.Timestamptz
+	IsExample   bool
+	Limits      []byte
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type EventPhoto struct {
+	ID        uuid.UUID
+	EventID   uuid.UUID
+	ImageKey  string
+	Position  int32
+	Alt       string
+	CreatedAt time.Time
 }
 
 type Membership struct {
@@ -460,6 +563,42 @@ type PaymentProof struct {
 	DuplicateKind     *string
 }
 
+type PlaceHour struct {
+	ID      uuid.UUID
+	StoreID uuid.UUID
+	Weekday int16
+	Opens   pgtype.Time
+	Closes  pgtype.Time
+}
+
+type PlacePhoto struct {
+	ID        uuid.UUID
+	StoreID   uuid.UUID
+	ImageKey  string
+	Position  int32
+	Alt       string
+	CreatedAt time.Time
+}
+
+type PlaceSpecialDay struct {
+	ID      uuid.UUID
+	StoreID uuid.UUID
+	Day     pgtype.Date
+	Closed  bool
+	Opens   pgtype.Time
+	Closes  pgtype.Time
+	Note    string
+}
+
+type PlaceType struct {
+	Slug        string
+	Name        string
+	NamePlural  string
+	PathSegment string
+	SchemaType  string
+	Position    int32
+}
+
 type Product struct {
 	ID              uuid.UUID
 	StoreID         uuid.UUID
@@ -512,6 +651,18 @@ type Store struct {
 	CreatedAt            time.Time
 	AcceptsTransfer      bool
 	PrepareBeforePayment bool
+	CityID               *uuid.UUID
+	PlaceType            *string
+	Description          string
+	Address              string
+	Lat                  pgtype.Numeric
+	Lng                  pgtype.Numeric
+	PageColor            string
+	Status               PlaceStatus
+	PublishedAt          pgtype.Timestamptz
+	MenuEnabled          bool
+	IsExample            bool
+	Limits               []byte
 }
 
 type StorePaymentMethod struct {

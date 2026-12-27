@@ -1,12 +1,18 @@
 // Command seed crea los locales de la demo y muestra sus QR.
 //
-//	make seed                          crea los tres locales (si no existen)
+//	make seed                          crea los tres locales (si no existen) y,
+//	                                   con APP_ENV=development, los datos de
+//	                                   ejemplo de la plataforma (ciudades,
+//	                                   lugares y eventos)
+//	make seed ARGS="platform"          solo los datos de la plataforma
 //	make seed ARGS="close pizzeria"    cierra un local (estado "local cerrado")
 //	make seed ARGS="open pizzeria"     lo vuelve a abrir
 //	make seed ARGS="empty"             crea un local sin productos
 //	go run ./cmd/seed baseurl          imprime PUBLIC_BASE_URL=... (lo usa make dev)
 //
-// Se conecta con DATABASE_URL (rol app_api), igual que la API.
+// Los locales del menú se crean con DATABASE_URL (rol app_api), igual que la
+// API. Los datos de la plataforma usan MIGRATIONS_DATABASE_URL, porque app_api
+// no puede escribir ciudades ni eventos (ver platform.go).
 package main
 
 import (
@@ -41,6 +47,15 @@ func run(args []string) error {
 	}
 
 	ctx := context.Background()
+	if len(args) > 0 && args[0] == "platform" {
+		sum, err := seedPlatform(ctx)
+		if err != nil {
+			return err
+		}
+		printPlatform(baseURL(), sum)
+		return nil
+	}
+
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
 		return errors.New("falta DATABASE_URL")
@@ -68,6 +83,17 @@ func run(args []string) error {
 		}
 		fmt.Printf("QR inválido (para ver ese estado):\n  %s/m/%s\n\n", base, tenant.NewToken())
 		printHints(base)
+
+		sum, err := seedPlatform(ctx)
+		switch {
+		case errors.Is(err, errPlatformEnv):
+			// Fuera de desarrollo solo se crean los locales del menú, como antes.
+			fmt.Printf("\nDatos de la plataforma: no se cargaron (%v).\n", err)
+		case err != nil:
+			return fmt.Errorf("datos de la plataforma: %w", err)
+		default:
+			printPlatform(base, sum)
+		}
 		return nil
 
 	case "empty":
@@ -94,7 +120,7 @@ func run(args []string) error {
 		return nil
 
 	default:
-		return fmt.Errorf("comando desconocido %q (usa: empty, open <local>, close <local>)", cmd)
+		return fmt.Errorf("comando desconocido %q (usa: empty, platform, open <local>, close <local>)", cmd)
 	}
 }
 
@@ -112,6 +138,19 @@ func printStore(base string, s demo.Store) {
 		if q, err := qrcode.New(base+"/m/"+s.Points[0].Token, qrcode.Low); err == nil {
 			fmt.Printf("\n  QR de %s:\n%s\n", s.Points[0].Label, indent(q.ToSmallString(false)))
 		}
+	}
+	fmt.Println()
+}
+
+func printPlatform(base string, s platformSummary) {
+	fmt.Printf("\n== Plataforma (datos de ejemplo)\n")
+	fmt.Printf("  %d departamento, %d ciudades, %d lugares y %d eventos\n", s.Departments, s.Cities, s.Places, s.Events)
+	for _, c := range seedCities {
+		state := "publicada"
+		if !c.Published {
+			state = "sin publicar, responde 404"
+		}
+		fmt.Printf("  %-10s %s/%s (%s)\n", c.Name, base, c.Slug, state)
 	}
 	fmt.Println()
 }

@@ -1,5 +1,7 @@
 # Arquitectura
 
+> **Nota (27 de diciembre de 2026):** Wompi y el pago en línea quedaron descartados. El menú digital cobra en caja o por transferencia directa al local, y una persona del local confirma el pago. Las secciones de pasarela y webhooks de este documento son históricas: no se construyen.
+
 Un monolito modular en Go y un frontend en Next.js, bajo el mismo dominio. Sin microservicios, Redis ni colas en el MVP: PostgreSQL cubre datos, avisos en tiempo real e idempotencia.
 
 ```

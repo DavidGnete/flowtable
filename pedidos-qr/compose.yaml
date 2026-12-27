@@ -84,6 +84,12 @@ services:
     build: { context: ./frontend, target: dev }
     environment:
       API_INTERNAL_URL: http://api:8080
+      # Solo con APP_ENV=production el sitio deja que los buscadores lo indexen.
+      APP_ENV: development
+      # URL base para enlaces canónicos, sitemap y Open Graph (la misma de la API).
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:3000}
+      # Nombre de la plataforma (aún sin decidir): una sola variable.
+      NEXT_PUBLIC_PLATFORM_NAME: ${PLATFORM_NAME:-[Nombre]}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
       # WEB_BIND=0.0.0.0 en .env deja entrar a tu celular por la red local.

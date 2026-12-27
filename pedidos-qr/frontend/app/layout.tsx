@@ -5,8 +5,8 @@ import { archivo } from "@/lib/fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Pedidos QR",
-  description: "Pide y paga desde tu celular.",
+  title: process.env.NEXT_PUBLIC_PLATFORM_NAME ?? "[Nombre]",
+  description: "Restaurantes, hoteles, sitios turísticos y eventos de cada ciudad y pueblo de Colombia.",
 };
 
 export const viewport: Viewport = {

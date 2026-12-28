@@ -268,13 +268,13 @@ func TestClaimLimiterKeys(t *testing.T) {
 	for range 3 {
 		wantError(t, e.claim(t, tenant.NewToken(), nil), http.StatusNotFound, "ORDER_NOT_FOUND")
 	}
-	if n := len(e.svc.claimOrderLimiter.hits); n != 0 {
+	if n := e.svc.claimOrderLimiter.Len(); n != 0 {
 		t.Errorf("llaves tras tokens inexistentes = %d, want 0", n)
 	}
 	f := e.newPayStore(t, payOpts{transfer: true})
 	resp, id := e.create(t, f.transferOrder())
 	e.mustClaim(t, resp.TrackingToken, nil)
-	if _, ok := e.svc.claimOrderLimiter.hits["order:"+id.String()]; !ok || len(e.svc.claimOrderLimiter.hits) != 1 {
-		t.Errorf("llaves = %v, want solo order:%s", e.svc.claimOrderLimiter.hits, id)
+	if keys := e.svc.claimOrderLimiter.Keys(); len(keys) != 1 || keys[0] != "order:"+id.String() {
+		t.Errorf("llaves = %v, want solo order:%s", keys, id)
 	}
 }

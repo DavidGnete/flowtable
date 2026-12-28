@@ -80,18 +80,25 @@ func TaxRate(productBps *int32, storeBps int32) int64 {
 func Compute(lines []PriceLine, tip Tip) (Totals, error) {
 	out := Totals{Lines: make([]LineTotals, 0, len(lines))}
 	for _, l := range lines {
+		// Se revisa antes de sumar: un precio enorme más una opción no puede
+		// desbordar int64 y dar un total negativo.
 		unit := l.BasePriceCents
+		if unit > MaxOrderCents {
+			return Totals{}, ErrAmountTooLarge
+		}
 		for _, m := range l.ModifierCents {
-			unit += m
-			if unit > MaxOrderCents {
+			if m > MaxOrderCents-unit {
 				return Totals{}, ErrAmountTooLarge
 			}
+			unit += m
 		}
 		if unit > MaxOrderCents || l.Quantity > 0 && unit > MaxOrderCents/l.Quantity {
 			return Totals{}, ErrAmountTooLarge
 		}
 		line := unit * l.Quantity
-		base := RoundPeso(line*10000, 10000+l.TaxRateBps)
+		// La base se redondea a pesos enteros; con centavos sueltos podría
+		// quedar por encima de la línea y el impuesto saldría negativo.
+		base := min(RoundPeso(line*10000, 10000+l.TaxRateBps), line)
 		lt := LineTotals{UnitPriceCents: unit, TotalCents: line, TaxCents: line - base}
 		out.Lines = append(out.Lines, lt)
 		out.SubtotalCents += line

@@ -363,6 +363,16 @@ func (ns NullProofStatus) Value() (driver.Value, error) {
 	return string(ns.ProofStatus), nil
 }
 
+type AdminAction struct {
+	ID          uuid.UUID
+	AdminUserID uuid.UUID
+	TargetKind  string
+	TargetID    uuid.UUID
+	Action      string
+	Reason      string
+	CreatedAt   time.Time
+}
+
 type Category struct {
 	ID       uuid.UUID
 	StoreID  uuid.UUID
@@ -397,28 +407,32 @@ type Department struct {
 }
 
 type Event struct {
-	ID          uuid.UUID
-	CityID      uuid.UUID
-	StoreID     *uuid.UUID
-	OwnerUserID *uuid.UUID
-	Slug        string
-	Title       string
-	Description string
-	HostName    string
-	StartsAt    time.Time
-	EndsAt      time.Time
-	Timezone    string
-	VenueName   string
-	Address     string
-	Lat         pgtype.Numeric
-	Lng         pgtype.Numeric
-	PageColor   string
-	Status      PlaceStatus
-	PublishedAt pgtype.Timestamptz
-	IsExample   bool
-	Limits      []byte
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID             uuid.UUID
+	CityID         uuid.UUID
+	StoreID        *uuid.UUID
+	OwnerUserID    *uuid.UUID
+	Slug           string
+	Title          string
+	Description    string
+	HostName       string
+	StartsAt       time.Time
+	EndsAt         time.Time
+	Timezone       string
+	VenueName      string
+	Address        string
+	Lat            pgtype.Numeric
+	Lng            pgtype.Numeric
+	PageColor      string
+	Status         PlaceStatus
+	PublishedAt    pgtype.Timestamptz
+	IsExample      bool
+	Limits         []byte
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	LocationKind   string
+	JoinUrl        *string
+	DeletedAt      pgtype.Timestamptz
+	ModerationNote string
 }
 
 type EventPhoto struct {
@@ -591,12 +605,13 @@ type PlaceSpecialDay struct {
 }
 
 type PlaceType struct {
-	Slug        string
-	Name        string
-	NamePlural  string
-	PathSegment string
-	SchemaType  string
-	Position    int32
+	Slug         string
+	Name         string
+	NamePlural   string
+	PathSegment  string
+	SchemaType   string
+	Position     int32
+	SupportsMenu bool
 }
 
 type Product struct {
@@ -663,6 +678,10 @@ type Store struct {
 	MenuEnabled          bool
 	IsExample            bool
 	Limits               []byte
+	CreatedBy            *uuid.UUID
+	UpdatedAt            time.Time
+	DeletedAt            pgtype.Timestamptz
+	ModerationNote       string
 }
 
 type StorePaymentMethod struct {
@@ -681,9 +700,11 @@ type StorePaymentMethod struct {
 }
 
 type User struct {
-	ID           uuid.UUID
-	Email        string
-	Name         string
-	PasswordHash string
-	CreatedAt    time.Time
+	ID              uuid.UUID
+	Email           string
+	Name            string
+	PasswordHash    string
+	CreatedAt       time.Time
+	IsPlatformAdmin bool
+	IsDev           bool
 }

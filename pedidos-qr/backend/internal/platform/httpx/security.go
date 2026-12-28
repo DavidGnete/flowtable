@@ -56,11 +56,15 @@ func SameOrigin(next http.Handler) http.Handler {
 }
 
 // requestHost es el host que ve el navegador. Detrás del proxy de Next, Host
-// es el de la API y el original viaja en X-Forwarded-Host. Un atacante CSRF
-// no puede poner cabeceras desde el navegador de su víctima.
+// es el de la API y el original viaja en X-Forwarded-Host, que Next y Caddy
+// escriben ellos mismos. Esa cabecera solo se cree si la conexión viene de un
+// proxy de confianza (RealIP): si alguien llega a la API directo, podría
+// poner X-Forwarded-Host igual a su Origin falso y pasar (hallazgo B2).
 func requestHost(r *http.Request) string {
-	if fh := r.Header.Get("X-Forwarded-Host"); fh != "" {
-		return strings.TrimSpace(strings.Split(fh, ",")[0])
+	if FromTrustedProxy(r) {
+		if fh := r.Header.Get("X-Forwarded-Host"); fh != "" {
+			return strings.TrimSpace(strings.Split(fh, ",")[0])
+		}
 	}
 	return r.Host
 }

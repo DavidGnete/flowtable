@@ -107,7 +107,7 @@ func TestUploadAndServe(t *testing.T) {
 	if res.Code != http.StatusOK {
 		t.Fatalf("get: %d", res.Code)
 	}
-	if cc := res.Header().Get("Cache-Control"); cc != "public, max-age=31536000, immutable" {
+	if cc := res.Header().Get("Cache-Control"); cc != "public, max-age=3600" {
 		t.Errorf("Cache-Control = %q", cc)
 	}
 	if ct := res.Header().Get("Content-Type"); ct != "image/jpeg" {

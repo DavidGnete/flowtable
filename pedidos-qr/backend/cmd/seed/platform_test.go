@@ -212,3 +212,36 @@ func checkRange(t *testing.T, slug, opens, closes string) {
 		t.Errorf("%s: franja %s-%s inválida", slug, opens, closes)
 	}
 }
+
+func TestSeedPersons(t *testing.T) {
+	want := map[string]bool{"Laura (prueba)": false, "Andrés (prueba)": false, "Sofía (prueba)": false, "Admin (prueba)": true}
+	emails := map[string]bool{}
+	owner := false
+	for _, p := range seedPersons {
+		isAdmin, ok := want[p.Name]
+		if !ok || isAdmin != p.Admin {
+			t.Errorf("persona inesperada: %+v", p)
+		}
+		delete(want, p.Name)
+		if !strings.HasSuffix(p.Email, "@example.invalid") || emails[p.Email] {
+			t.Errorf("%s: el correo debe ser único y @example.invalid", p.Name)
+		}
+		emails[p.Email] = true
+		if p.Email == seedOwnerEmail {
+			owner = true
+			if p.Admin || p.Name != "Laura (prueba)" {
+				t.Errorf("la dueña de los ejemplos es Laura, sin permisos de admin")
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Errorf("faltan personas: %v", want)
+	}
+	if !owner {
+		t.Error("la dueña de los ejemplos no está entre las personas")
+	}
+	// No es un hash argon2id: nadie puede iniciar sesión con estas personas.
+	if strings.HasPrefix(devPasswordHash, "$argon2") {
+		t.Error("las personas de prueba no deben tener una contraseña válida")
+	}
+}

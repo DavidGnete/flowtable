@@ -16,7 +16,7 @@ import (
 const countVisiblePlaces = `-- name: CountVisiblePlaces :one
 SELECT count(*)::int
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY($1::uuid[])
   AND ($2::text IS NULL OR s.place_type = $2::text)
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
@@ -37,7 +37,7 @@ func (q *Queries) CountVisiblePlaces(ctx context.Context, arg CountVisiblePlaces
 const countVisiblePlacesByType = `-- name: CountVisiblePlacesByType :many
 SELECT s.place_type::text AS place_type, count(*)::int AS places
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY($1::uuid[])
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
 GROUP BY s.place_type
@@ -73,10 +73,10 @@ SELECT s.id, s.slug, s.name, s.place_type::text AS place_type, s.description,
        s.page_color, s.address, s.lat, s.lng,
        s.is_example, s.timezone, s.city_id::uuid AS city_id, s.menu_enabled,
        s.limits,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
 WHERE s.slug = $1 AND s.city_id = $2
-  AND s.status = 'published' AND s.is_active
+  AND s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
 `
 
@@ -132,10 +132,10 @@ SELECT s.id, s.slug, s.name, s.place_type::text AS place_type, s.description,
        s.page_color, s.address, s.lat, s.lng,
        s.is_example, s.timezone, s.city_id::uuid AS city_id, s.menu_enabled,
        s.limits,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
 WHERE s.id = $1 AND s.city_id = ANY($2::uuid[])
-  AND s.status = 'published' AND s.is_active
+  AND s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
 `
 
@@ -335,7 +335,8 @@ type ListPlaceTypesRow struct {
 }
 
 // Lugares públicos (contracts.md N1.2). stores no tiene RLS: aquí solo se
-// leen sus columnas públicas y siempre con status = 'published'.
+// leen sus columnas públicas y siempre con status = 'published' y sin
+// deleted_at (lo eliminado por un administrador nunca es público, N2.1).
 //
 // Un lugar es visible si está publicado, activo, en una ciudad publicada y
 // tiene al menos una foto. Las ciudades publicadas llegan del módulo city
@@ -374,9 +375,9 @@ SELECT s.id, s.slug, s.name, s.place_type::text AS place_type, s.description,
        s.page_color, s.address, s.lat, s.lng,
        s.is_example, s.timezone, s.city_id::uuid AS city_id, s.menu_enabled,
        s.limits,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY($1::uuid[])
   AND ($2::text IS NULL OR s.place_type = $2::text)
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
@@ -453,9 +454,9 @@ func (q *Queries) ListVisiblePlaces(ctx context.Context, arg ListVisiblePlacesPa
 
 const listVisiblePlacesForSitemap = `-- name: ListVisiblePlacesForSitemap :many
 SELECT s.slug, s.place_type::text AS place_type, s.city_id::uuid AS city_id,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY($1::uuid[])
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
 ORDER BY s.city_id, s.slug

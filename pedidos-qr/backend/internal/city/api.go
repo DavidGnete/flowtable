@@ -161,6 +161,8 @@ type EventCard struct {
 	Photo     place.Photo `json:"photo"`
 	IsExample bool        `json:"isExample"`
 	City      CityRef     `json:"city"`
+	// LocationKind es "in_person" o "virtual" (N2.4).
+	LocationKind string `json:"locationKind"`
 }
 
 // PlaceRef es el lugar de un evento.
@@ -179,8 +181,10 @@ type EventDetail struct {
 	Lat         *float64      `json:"lat"`
 	Lng         *float64      `json:"lng"`
 	Place       *PlaceRef     `json:"place"`
-	Ended       bool          `json:"ended"`
-	UpdatedAt   time.Time     `json:"updatedAt"`
+	// JoinURL es el enlace de un evento virtual; null si es presencial.
+	JoinURL   *string   `json:"joinUrl"`
+	Ended     bool      `json:"ended"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // PlaceGroup son los lugares de un tipo en GET /discover.
@@ -387,10 +391,16 @@ func (a *API) page(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Un evento virtual no tiene dirección ni coordenadas en público, y el
+	// enlace solo sale si es virtual (contracts.md N2.4).
+	address, lat, lng, joinURL := e.Address, e.Lat, e.Lng, (*string)(nil)
+	if e.LocationKind == event.LocationVirtual {
+		address, lat, lng, joinURL = "", nil, nil, e.JoinURL
+	}
 	ok(w, map[string]any{"kind": "event", "event": EventDetail{
 		EventCard:   eventCard(e, cities),
 		Description: e.Description, HostName: e.HostName, Photos: e.Photos,
-		Address: e.Address, Lat: e.Lat, Lng: e.Lng, Place: venue,
+		Address: address, Lat: lat, Lng: lng, Place: venue, JoinURL: joinURL,
 		Ended: e.Ended(now), UpdatedAt: rfc3339(e.UpdatedAt),
 	}})
 }
@@ -673,7 +683,7 @@ func eventCard(e event.Event, cities map[uuid.UUID]City) EventCard {
 	return EventCard{
 		Slug: e.Slug, Title: e.Title, StartsAt: rfc3339(e.StartsAt), EndsAt: rfc3339(e.EndsAt),
 		Timezone: e.Timezone, VenueName: e.VenueName, Color: e.Color, Photo: photo,
-		IsExample: e.IsExample, City: CityRef{Slug: c.Slug, Name: c.Name},
+		IsExample: e.IsExample, City: CityRef{Slug: c.Slug, Name: c.Name}, LocationKind: e.LocationKind,
 	}
 }
 

@@ -40,6 +40,9 @@ export type PlaceCard = {
   city: CityRef;
 };
 
+/** Presencial o virtual (N2.4). */
+export type LocationKind = "in_person" | "virtual";
+
 export type EventCard = {
   slug: string;
   title: string;
@@ -51,6 +54,8 @@ export type EventCard = {
   photo: Photo;
   isExample: boolean;
   city: CityRef;
+  /** N2.4. Si falta (API anterior a N2), es presencial. */
+  locationKind?: LocationKind;
 };
 
 export type CityCard = {
@@ -89,6 +94,8 @@ export type EventDetail = EventCard & {
   place: { slug: string; name: string } | null;
   ended: boolean;
   updatedAt: string;
+  /** N2.4: enlace https del evento virtual; ausente o null si es presencial. */
+  joinUrl?: string | null;
 };
 
 // --- Respuestas por ruta ---
@@ -128,3 +135,37 @@ export type DiscoverResponse = {
 export type SitemapResponse = { entries: { path: string; updatedAt: string }[] };
 
 export type ApiResult<T> = { kind: "ok"; data: T } | { kind: "not_found" };
+
+// --- Eventos virtuales (N2.4 y N2.6) ---
+
+export function isVirtualEvent(event: Pick<EventCard, "locationKind">): boolean {
+  return event.locationKind === "virtual";
+}
+
+/** El tope de la API para joinUrl (N2.4). */
+const MAX_JOIN_URL = 500;
+
+/**
+ * Enlace "Ir al evento" de un evento virtual y el dominio que se muestra
+ * ("Se abre en meet.google.com"). Solo `https://`, sin espacios, sin usuario
+ * ni contraseña y con un dominio de verdad; cualquier otra cosa (http,
+ * javascript:, texto suelto) da null y no se pinta el botón. El dominio es el
+ * real del enlace (en punycode si trae letras de otros alfabetos), para que
+ * nadie disfrace a dónde lleva.
+ */
+export function virtualJoinLink(raw: string | null | undefined): { href: string; host: string } | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  if (value.length === 0 || value.length > MAX_JOIN_URL || /\s/.test(value)) return null;
+  if (!value.toLowerCase().startsWith("https://")) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || !url.hostname) return null;
+  const host = url.hostname.replace(/\.$/, "").replace(/^www\./, "");
+  if (!host.includes(".")) return null;
+  return { href: url.href, host };
+}

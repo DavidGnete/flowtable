@@ -76,6 +76,9 @@ type Store struct {
 	// proofUploads limita las capturas de pago por local y por minuto
 	// (SaveProof, contracts.md §6.4).
 	proofUploads *uploadLimiter
+	// personUploads limita las fotos de lugares y eventos por persona y
+	// por minuto en /api/me (AllowPersonUpload).
+	personUploads *uploadLimiter
 	// decodeWait es cuánto espera una subida por un cupo de decodificación
 	// antes de responder 503 BUSY.
 	decodeWait time.Duration
@@ -91,12 +94,16 @@ func NewStore(dir string) (*Store, error) {
 		return nil, fmt.Errorf("media dir: %w", err)
 	}
 	return &Store{
-		dir:          abs,
-		uploads:      newUploadLimiter(maxUploadsPerMinute, time.Minute),
-		proofUploads: newUploadLimiter(maxProofUploadsPerMinute, time.Minute),
-		decodeWait:   defaultDecodeWait,
+		dir:           abs,
+		uploads:       newUploadLimiter(maxUploadsPerMinute, time.Minute),
+		proofUploads:  newUploadLimiter(maxProofUploadsPerMinute, time.Minute),
+		personUploads: newPersonUploadLimiter(),
+		decodeWait:    defaultDecodeWait,
 	}, nil
 }
+
+// imageCacheControl es el Cache-Control de las fotos stores/… y events/….
+const imageCacheControl = "public, max-age=3600"
 
 // ErrInvalidImage indica que los bytes no son una imagen JPEG, PNG o WebP
 // que se pueda decodificar.
@@ -215,7 +222,7 @@ func PanelRoutes(r chi.Router, s *Store, log *slog.Logger) {
 
 // PublicRoutes registra, dentro de /api/public:
 //
-//	GET /images/*   (llave stores/<storeID>/<uuid>.jpg)
+//	GET /images/*   (llaves stores/<storeID>/<uuid>.jpg y events/<eventID>/<uuid>.jpg)
 func PublicRoutes(r chi.Router, s *Store, log *slog.Logger) {
 	r.Get("/images/*", s.serve(log))
 }
@@ -313,9 +320,10 @@ func readFilePart(r *http.Request) ([]byte, error) {
 func (s *Store) serve(log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := chi.URLParam(r, "*")
-		// La regex solo admite stores/<uuid>/<uuid>.jpg: sin "..", sin
-		// barras extra ni caracteres raros. La ruta nunca sale de s.dir.
-		if !ValidStoreKey(key) {
+		// Las regex solo admiten stores/<uuid>/<uuid>.jpg y
+		// events/<uuid>/<uuid>.jpg: sin "..", sin barras extra ni caracteres
+		// raros. La ruta nunca sale de s.dir.
+		if !validPublicKey(key) {
 			writeNotFound(w)
 			return
 		}
@@ -342,7 +350,9 @@ func (s *Store) serve(log *slog.Logger) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		// Una hora, no "immutable": al eliminar un lugar o evento sus fotos se
+		// borran y no deben quedar guardadas por un año (contracts.md N2.8).
+		w.Header().Set("Cache-Control", imageCacheControl)
 		w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {

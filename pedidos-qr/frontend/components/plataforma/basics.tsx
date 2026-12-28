@@ -11,14 +11,46 @@ import type { Photo } from "@/lib/plataforma/types";
 
 import { TITLE_FONT } from "./fonts";
 
+/**
+ * Cabecera de las pantallas públicas (docs/diseno/1-medellin.png): el nombre a
+ * la izquierda y, a la derecha, "Mi panel" y "Publicar mi lugar" (enlace verde
+ * subrayado, como en la imagen). En celular "Mi panel" queda como ícono.
+ */
 export function SiteHeader({ children }: { children?: ReactNode }) {
   return (
-    <header className="mx-auto flex h-15 w-full max-w-6xl items-center justify-between gap-4 px-5">
-      <Link href="/" className={`${TITLE_FONT} flex min-h-11 items-center text-[17px] font-bold text-[#17231F] no-underline`}>
+    <header className="mx-auto flex h-15 w-full max-w-6xl items-center justify-between gap-3 px-5">
+      <Link
+        href="/"
+        className={`${TITLE_FONT} flex min-h-11 min-w-0 items-center truncate text-[17px] font-bold text-[#17231F] no-underline`}
+      >
         {platformName()}
       </Link>
-      {children}
+      {children ?? <SiteNav />}
     </header>
+  );
+}
+
+function SiteNav() {
+  return (
+    <nav aria-label="Principal" className="flex flex-none items-center gap-1">
+      <Link
+        href="/panel"
+        aria-label="Mi panel"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-[14px] px-2 text-[17px] font-bold text-[#17231F] no-underline hover:bg-[#E3EEE8]"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" strokeLinecap="round" />
+        </svg>
+        <span className="hidden sm:inline">Mi panel</span>
+      </Link>
+      <Link
+        href="/publicar"
+        className="inline-flex min-h-11 items-center px-1 text-[17px] font-bold whitespace-nowrap text-[#0B5D4B] underline underline-offset-4 hover:text-[#094D3E]"
+      >
+        Publicar mi lugar
+      </Link>
+    </nav>
   );
 }
 

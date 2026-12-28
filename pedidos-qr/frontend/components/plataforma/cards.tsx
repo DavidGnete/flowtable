@@ -6,7 +6,7 @@ import Link from "next/link";
 
 import { pageTheme, UI } from "@/lib/plataforma/colors";
 import { openStatusText, formatEventMoment } from "@/lib/plataforma/time";
-import type { CityCard, EventCard, PlaceCard } from "@/lib/plataforma/types";
+import { isVirtualEvent, type CityCard, type EventCard, type PlaceCard } from "@/lib/plataforma/types";
 
 import { ExampleBadge, PlacePhoto } from "./basics";
 import { TITLE_FONT } from "./fonts";
@@ -44,7 +44,17 @@ export function PlaceRow({ place, showCity = false }: { place: PlaceCard; showCi
   );
 }
 
+/** Marca de evento virtual (N2.6), junto a la de ejemplo. */
+function VirtualBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full bg-[#1F4FA3] px-1.5 py-0 text-[15px] leading-tight font-bold text-white">
+      Virtual
+    </span>
+  );
+}
+
 export function EventRow({ event, now, showCity = false }: { event: EventCard; now?: Date; showCity?: boolean }) {
+  const virtual = isVirtualEvent(event);
   const where = [event.venueName, showCity ? event.city.name : ""].filter(Boolean).join(" · ");
   return (
     <Link href={`/${event.city.slug}/${event.slug}`} className={ROW}>
@@ -54,8 +64,9 @@ export function EventRow({ event, now, showCity = false }: { event: EventCard; n
           <time dateTime={event.startsAt}>{formatEventMoment(event.startsAt, event.timezone, now)}</time>
         </span>
         <strong className={NAME}>{event.title}</strong>
-        {where || event.isExample ? (
+        {where || virtual || event.isExample ? (
           <span className={META}>
+            {virtual ? <VirtualBadge /> : null}
             {where ? <span className="min-w-0 truncate text-[#44534D]">{where}</span> : null}
             {event.isExample ? <ExampleBadge small /> : null}
           </span>

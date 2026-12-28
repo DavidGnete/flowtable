@@ -64,6 +64,15 @@ carta, y pedir sin QR desde la página pública. Corre make smoke completo.
 ```
 **Revisas tú:** escaneas un QR, pides y lo ves en la caja, como antes.
 
+Pendientes que dejó N2 para esta fase:
+- Que el QR (`resolve_qr`) y los pedidos exijan `menu_enabled`. Hoy solo excluyen lo
+  eliminado. Los locales del menú que ya existen necesitan `menu_enabled=true`.
+- "Mis locales" (`/panel/stores`) también lista los lugares de la plataforma: filtrar a
+  los que tienen menú.
+- Si la página y el menú llegan a compartir fotos, borrar una foto de la página no debe
+  borrar la de un producto (hoy ambas usan llaves `stores/<id>/…`).
+- El menú se activa solo en tipos con `place_types.supports_menu` (hoy, restaurante).
+
 ## N4. Chat y visitas
 Crear eventos pasó a N2.
 ```

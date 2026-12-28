@@ -12,7 +12,7 @@ import (
 func TestRateLimiterPerRouteAndIP(t *testing.T) {
 	l := newRateLimiter(3, time.Minute)
 	now := time.Date(2027, 1, 6, 12, 0, 0, 0, time.UTC)
-	l.now = func() time.Time { return now }
+	l.SetClock(func() time.Time { return now })
 
 	r := chi.NewRouter()
 	r.With(l.middleware).Get("/a", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
@@ -47,14 +47,14 @@ func TestRateLimiterPerRouteAndIP(t *testing.T) {
 
 func TestRateLimiterBoundsMemory(t *testing.T) {
 	l := newRateLimiter(5, time.Minute)
-	l.maxKeys = 2
-	if !l.allow("a") || !l.allow("b") {
+	l.SetMaxKeys(2)
+	if !l.Allow("a") || !l.Allow("b") {
 		t.Fatal("las dos primeras llaves caben")
 	}
-	if l.allow("c") {
+	if l.Allow("c") {
 		t.Fatal("con el mapa lleno, una llave nueva se rechaza")
 	}
-	if !l.allow("a") {
+	if !l.Allow("a") {
 		t.Fatal("una llave existente sigue pasando")
 	}
 }

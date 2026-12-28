@@ -238,3 +238,266 @@ Tipografía, colores y medidas: `docs/diseno/DISENO.md`.
 **Al cerrar**
 - `make test-go`, `make test-web`, `make lint` y `make smoke` completos en verde: el
   menú digital no se rompe.
+
+---
+
+## N2. Crear y editar lugares y eventos
+
+Decisiones del usuario (27-dic-2026):
+- `/publicar` tiene cuatro tipos: Restaurante, Hotel, Sitio turístico y **Evento**.
+  Cualquier persona puede crear un evento.
+- Se publica **sin aprobación**. Un administrador puede ocultar, reactivar o eliminar.
+- El panel del dueño se inspira en el de Luma: resumen con la vista previa y un panel
+  lateral de edición.
+- **Sin proveedor de mapas**: mapa ilustrado y "Abrir en Google Maps" por dirección.
+- **Eventos virtuales**: enlace `https://` obligatorio, sin conectarse con ninguna
+  plataforma.
+- Fotos: **mínimo 1 para publicar, máximo 3**, aplicado en el servidor.
+
+### N2.1 Base de datos (ya aplicada: `db/migrations/00007_platform_editing.sql`)
+
+Léela completa. Resumen:
+- `users.is_platform_admin`, `users.is_dev` (personas de prueba).
+- `stores.created_by`, `stores.updated_at` (trigger), `stores.deleted_at`,
+  `stores.moderation_note`.
+- `events.location_kind` (`in_person|virtual`), `events.join_url` (https, obligatorio
+  si es virtual y `NULL` si es presencial), `events.deleted_at`,
+  `events.moderation_note`, `events.updated_at` (trigger).
+- `admin_actions`: registro que solo crece.
+- **RLS de eventos:**
+  - el dueño (`owner_user_id`) lee y escribe lo suyo con `db.WithPerson`;
+  - el administrador, todo, con `db.WithPerson(..., isAdmin=true)`;
+  - el público solo lee lo publicado y no eliminado.
+- **Lo eliminado (`deleted_at`) nunca es visible en público.** Actualiza las consultas
+  públicas de N1 (lugares, eventos, sitemap y discover) para excluirlo.
+
+### N2.2 Identidad (ya hecha por el coordinador)
+
+- **`auth.Person`:** middleware que pone en el contexto `auth.PersonIdentity{UserID,
+  Name, IsAdmin}`, sacado de `X-Dev-Person: <uuid>` o de la cookie `dev_person`.
+  - Solo acepta personas de prueba (`users.is_dev`) y solo con `PANEL_DEV_MODE`.
+  - Si no: 401 `UNAUTHENTICATED` o `NO_PERSON`.
+- **`auth.Admin`:** exige `IsAdmin`; si no, 403 `FORBIDDEN`.
+- **`auth.PersonFromContext(ctx)`:** la ÚNICA fuente de "quién". Nunca un user_id del
+  cuerpo ni de la ruta.
+- **`db.WithPerson(ctx, pool, userID, isAdmin, fn)`:** fija `app.user_id` y
+  `app.is_admin` para la RLS de eventos.
+- **Lugares** (`stores` no tiene RLS): primero comprueba que la persona es miembro con
+  rol `owner` en `memberships`. Esa consulta va en `place`. Luego usa `db.WithTenant`
+  para fotos, horarios y días especiales.
+- **`GET /api/dev/persons`** (solo dev): `{ persons: [{ id, name, isAdmin }] }`.
+- **Rutas ya montadas en `cmd/api/routes.go`**, con funciones vacías que cada agente
+  implementa:
+  - `/api/me/...` → `place.MeRoutes` y `event.MeRoutes`;
+  - `/api/admin/...` → `admin.Routes`.
+  - Las dos llevan `httpx.SameOrigin`. Las mutaciones solo se aceptan desde el propio
+    sitio.
+
+### N2.3 API de lugares de la persona (`/api/me/places`, módulo `place`)
+
+```
+PlaceEditable = {
+  id, slug, name, type: PlaceType, city: CityRef, color,
+  description, address, lat, lng,              // lat/lng: null por ahora (sin mapa)
+  status: "draft" | "published" | "suspended",
+  moderationNote,                              // motivo si un admin lo ocultó
+  photos: [{ id, key, alt, position }],        // ordenadas
+  hours: [{ weekday: 1..7, ranges: [{ opens, closes }] }],  // los 7 días
+  specialDays: [{ id, day, closed, opens, closes, note }],
+  limits: { photos },                          // tope efectivo (≤ 3)
+  menuEnabled, publicPath,                     // "/medellin/fonda-la-palma"
+  missing: ["photos"],                         // lo que falta para publicar (solo la foto)
+  createdAt, updatedAt
+}
+```
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /me/places` | `{ places: [{ id, slug, name, type, city, color, status, photo: Photo\|null, publicPath, updatedAt }] }`. Lugares donde la persona es `owner` y que no están eliminados |
+| `POST /me/places` `{ name, typeSlug, citySlug, color? }` | Crea un **borrador**: `stores` con `created_by`, `menu_enabled=false` y `is_active=true`, más `memberships(owner)`. El **slug sale del nombre**: minúsculas, sin tildes y con guiones; si choca con otro o con una ruta reservada, se le agrega `-2`, `-3`… **El slug no cambia aunque cambie el nombre**, porque la URL debe ser estable para Google. 201 `PlaceEditable`. Errores 422 `VALIDATION_ERROR` con `details.field`, y ciudad no publicada → 422 `CITY_NOT_AVAILABLE` |
+| `GET /me/places/{slug}` | `PlaceEditable`. Si no es suyo o no existe → 404 `PLACE_NOT_FOUND` |
+| `PATCH /me/places/{slug}` `{ name?, typeSlug?, color?, description?, address? }` | Valida: nombre 2–80, descripción ≤ 1000, dirección ≤ 200 y color de la lista. Responde `PlaceEditable` |
+| `PUT /me/places/{slug}/hours` `{ hours: [...] }` | Reemplaza todo el horario. Máximo 3 franjas por día, sin solapes. "24 horas" = `00:00–23:59` |
+| `PUT /me/places/{slug}/special-days` `{ specialDays: [...] }` | Reemplaza todos los días especiales. Máximo 30, solo de hoy en adelante |
+| `POST /me/places/{slug}/photos` multipart `file`, `alt?` | Usa la validación de `media.Save` que ya existe (tipo real, tamaño y píxeles). Si ya tiene `limits.photos` fotos → 409 `PHOTO_LIMIT`. Errores de imagen como en el panel: 413 `IMAGE_TOO_LARGE` y 422 `INVALID_IMAGE`. Responde `PlaceEditable` |
+| `PATCH /me/places/{slug}/photos/{id}` `{ alt }` | Texto alternativo, ≤ 140 caracteres |
+| `PUT /me/places/{slug}/photos/order` `{ ids: [...] }` | Los ids deben ser exactamente las fotos del lugar |
+| `DELETE /me/places/{slug}/photos/{id}` | Si está publicado y es la última foto → 409 `LAST_PHOTO` ("Un lugar publicado necesita al menos una foto") |
+| `POST /me/places/{slug}/publish` | Exige solo nombre, tipo, ciudad y **al menos 1 foto** (decisión del usuario, 27 dic 2026). Descripción, dirección y horario son **opcionales**: la página pública oculta lo que falte. Más adelante habrá imágenes por defecto, como en Luma. Si falta algo → 422 `NOT_READY` con `details.missing`. Si está suspendido → 409 `SUSPENDED`. Pone `published_at` si es la primera vez |
+| `POST /me/places/{slug}/unpublish` | Vuelve a `draft` |
+
+### N2.4 API de eventos de la persona (`/api/me/events`, módulo `event`)
+
+```
+EventEditable = {
+  id, slug, title, city: CityRef, color, description, hostName,
+  startsAt, endsAt, timezone,                  // IANA; por defecto America/Bogota
+  locationKind: "in_person" | "virtual",
+  venueName, address, joinUrl,                 // joinUrl solo si es virtual
+  place: { slug, name } | null,                // lugar opcional, visible y en la misma ciudad
+  status, moderationNote, photos: [{ id, key, alt, position }], limits: { photos },
+  publicPath, missing: [...], ended, createdAt, updatedAt
+}
+```
+
+- **Rutas:** las mismas que en lugares, bajo `/me/events`:
+  - listar, crear, ver y editar;
+  - fotos: subir, texto alternativo, ordenar y borrar;
+  - publicar y despublicar.
+- **Crear:** `POST /me/events { title, citySlug, startsAt, endsAt, timezone?, locationKind, color? }`
+  crea un borrador con `owner_user_id` de la persona. El slug sale del título y es
+  estable, con las mismas reglas que en lugares.
+- **Editar:** `PATCH` acepta `title`, `color`, `description`, `hostName`, `startsAt`,
+  `endsAt`, `timezone`, `locationKind`, `venueName`, `address`, `joinUrl` y `placeSlug`
+  (null para quitarlo).
+  - `endsAt <= startsAt` → 422 `INVALID_TIME`.
+  - Duración máxima: 30 días.
+  - Zona horaria inválida → 422 `VALIDATION_ERROR`.
+  - Al pasar a `in_person`, el servidor borra `joinUrl`.
+  - `joinUrl` debe empezar por `https://`, sin espacios, con 500 caracteres o menos.
+    Si no → 422 `INVALID_URL`.
+- **Publicar** exige:
+  - título;
+  - al menos 1 foto;
+  - descripción de 20 caracteres o más;
+  - que no haya terminado (`ended` → 409 `EVENT_ENDED`);
+  - si es presencial, dirección o lugar;
+  - si es virtual, `joinUrl`.
+- **Fotos de eventos:** llave `events/<eventID>/<uuid>.jpg`.
+  - Agrega a `media` una función para guardarlas con la misma validación que `Save`, y
+    sirve esas llaves en `GET /api/public/images/...`.
+  - Actualiza la regex que acepta llaves, en `media` y en `frontend/lib/images.ts`. Ese
+    último lo toca solo `n2-web-editor`.
+- **API pública de N1 (cambios):**
+  - `EventCard` agrega `locationKind`;
+  - `EventDetail` agrega `locationKind` y `joinUrl` (solo si es virtual);
+  - un evento virtual tiene `address` vacío y `lat`/`lng` null;
+  - la ciudad sigue siendo obligatoria: el evento se lista en esa ciudad.
+
+### N2.5 Administración (`/api/admin`, módulo `admin`)
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /admin/items?kind=place\|event&status=&q=&deleted=false&limit=&offset=` | Lo más reciente primero, por `updated_at`. Responde `{ items: [{ kind, id, slug, name, city, status, deleted, ownerName, moderationNote, supportsMenu?, menuEnabled?, photo, publicPath, updatedAt, publishedAt }], total }`. `supportsMenu` sale de `place_types.supports_menu` (migración 00008; hoy solo restaurante). `menuEnabled` solo viene si `supportsMenu` es true. Las acciones responden el mismo `Item` |
+| `POST /admin/places/{id}/hide` `{ reason }` | Pasa a `suspended` y guarda `moderation_note`. Un motivo vacío da 422 `REASON_REQUIRED` |
+| `POST /admin/places/{id}/unhide` | Vuelve a `draft` y borra la nota. El dueño decide cuándo publicar de nuevo |
+| `POST /admin/places/{id}/delete` `{ reason }` | Pone `deleted_at` (borrado lógico) y lo saca de todo lo público y de `/me`. **También apaga el menú digital** (`menu_enabled=false`, decisión del usuario): sus QR dejan de atender, porque `resolve_qr` excluye `deleted_at` (migración 00008) |
+| `POST /admin/places/{id}/menu` `{ enabled }` | Activa o desactiva el menú digital. Un tipo sin `supports_menu` → 409 `MENU_NOT_SUPPORTED`. Que el QR exija `menu_enabled` llega en N3 |
+| `POST /admin/events/{id}/hide`, `/unhide`, `/delete` | Igual que en lugares |
+| `GET /admin/actions?limit=` | El registro, lo más nuevo primero |
+
+- Cada acción escribe en `admin_actions`, en la misma transacción.
+- Los eventos se tocan con `db.WithPerson(..., isAdmin=true)`.
+- Si el objetivo no existe → 404 `NOT_FOUND`.
+
+### N2.6 Pantallas
+
+Tipografía, colores y medidas de `docs/diseno/DISENO.md`. Ningún texto baja de 15 px.
+
+- **Selector de persona de prueba** (solo dev):
+  - una barra pequeña arriba en `/publicar`, `/panel/...` y `/admin`, con "Estás como:
+    {nombre}" y un menú para cambiar;
+  - guarda la cookie `dev_person` (path `/`, `SameSite=Lax`);
+  - las llamadas del servidor de Next reenvían `X-Dev-Person` a partir de esa cookie;
+  - las del navegador ya la envían solas.
+  - Fuera de desarrollo no existe.
+- **`/publicar`** (imagen 5):
+  - fondo con el color elegido, "Publica tu lugar en {Ciudad}" y el nombre grande
+    editable;
+  - tipos en botones: Restaurante, Hotel y Sitio turístico, que salen de `placeTypes`, y
+    **Evento**;
+  - colores, fotos (1 a 3, "Fotos (3 en el plan gratis)") y "Cuéntale a la gente cómo es";
+  - **lugar:** horario por día con franjas y la opción "Abierto 24 horas", y dirección
+    escrita;
+  - **evento:** inicio y fin con fecha, hora y zona horaria, al estilo Luma (Start/End y
+    la zona a la derecha); "Presencial" o "Virtual", con dirección o el enlace
+    obligatorio; organizador; lugar opcional.
+  - Botones "Guardar borrador" y **"Publicar gratis"**.
+  - Se crea el borrador en la primera acción que lo necesite (por ejemplo, subir una
+    foto), y luego se va guardando.
+  - **Vista previa en vivo:** al lado en pantallas anchas; en celular con un botón
+    "Vista previa". Usa los componentes públicos de N1.
+- **Panel del dueño, estilo Luma** (imagen 6 y la captura de Luma del usuario):
+  - `/panel` muestra arriba **"Tus lugares y eventos"** (de `/me`), con tarjetas y su
+    estado. Debajo sigue "Mis locales" del menú digital, que **no cambia**;
+  - `/panel/lugares/{slug}` y `/panel/eventos/{slug}`: resumen con la tarjeta de vista
+    previa a la izquierda, y "Cuándo y dónde" u "Horario y dirección" a la derecha. El
+    estado lleva su motivo si fue ocultado;
+  - botones "Ver página", "Editar", "Copiar enlace" y "Publicar"/"Despublicar";
+  - **"Editar"** abre un **panel lateral** con secciones: Diseño (color), Fotos,
+    Descripción, Horario o Fecha, Ubicación y Organizador. Usa los mismos componentes de
+    `/publicar`;
+  - el bloque de premium de la imagen 6 **no** se construye.
+- **`/admin`:**
+  - lista con pestañas Lugares y Eventos, filtros de estado y búsqueda, lo más reciente
+    primero;
+  - cada fila lleva foto, nombre, ciudad, dueño, estado, fecha y "Ver";
+  - acciones Ocultar, Reactivar y Eliminar, con un diálogo que pide el motivo. Eliminar
+    pide confirmar escribiendo el nombre;
+  - interruptor "Menú digital" para restaurantes;
+  - pestaña "Registro" con `admin_actions`;
+  - si la persona no es admin, muestra "Esta sección es solo para administradores".
+- **Página pública del evento (N1) con virtual:**
+  - "Evento virtual" en lugar de la dirección y sin mapa;
+  - botón "Ir al evento", que abre `joinUrl` con `rel="noopener noreferrer nofollow ugc"`
+    y `target="_blank"`, con el dominio visible: "Se abre en meet.google.com";
+  - las tarjetas muestran "Virtual".
+
+### N2.7 Pruebas obligatorias
+
+**Backend**
+- Fotos:
+  - límite en el servidor: publicar con 0 → `NOT_READY`, la cuarta → `PHOTO_LIMIT`;
+  - borrar la última de un publicado → `LAST_PHOTO`;
+  - archivo que no es imagen → 422.
+- Guardar a medias (crear, editar en partes) y volver: los datos siguen ahí.
+- Aislamiento entre personas:
+  - la persona B no ve ni edita los lugares de A (404);
+  - la persona B no ve ni edita los eventos de A (RLS: 404);
+  - prueba directa en la base de que `WithPerson` de B no lee ni actualiza el evento de A.
+- Slugs:
+  - nombres repetidos dan `-2` y `-3`;
+  - un nombre reservado ("Eventos") no rompe: recibe sufijo;
+  - el slug no cambia al renombrar.
+- Eventos:
+  - fin antes del inicio → `INVALID_TIME`;
+  - virtual sin enlace no se publica; enlace `http://` o `javascript:` → `INVALID_URL`;
+  - pasar a presencial borra el enlace.
+- Moderación:
+  - lo oculto y lo eliminado no aparecen en público ni en el sitemap;
+  - un suspendido no se puede volver a publicar;
+  - cada acción queda en `admin_actions`.
+- Una persona que no es admin → 403 en `/admin`.
+- Sin `PANEL_DEV_MODE` → 401 en `/me` y `/admin`.
+
+**Frontend:** vitest para la lógica pura:
+- slug de vista previa;
+- validación del formulario y `missing`;
+- horario y "24 horas";
+- fechas con zona;
+- dominio del enlace virtual;
+- cookie de persona.
+
+**Al cerrar:** `make test-go`, `make test-web`, `make lint` y `make smoke` en verde.
+
+### N2.8 Ajustes tras la revisión de seguridad y la visual
+
+- **Topes por persona** (en `backend/internal/platform/limits`; un solo lugar):
+  - 20 lugares y 50 eventos por persona. Cuentan todos los que no fueron eliminados por
+    un admin. Al pasarse → 409 `LIMIT_REACHED`, con un mensaje como "Llegaste al máximo
+    de 20 lugares. Escríbenos si necesitas más." y `details.limit`;
+  - crear: 10 lugares y, aparte, 10 eventos por minuto por persona → 429 `RATE_LIMITED`.
+- **Códigos:** crear y subir foto responden 201; los demás cambios, 200.
+- **Textos de lugares y eventos** (títulos, nombres, descripción, dirección, sitio,
+  organizador, texto alternativo y motivo de admin): se rechazan los caracteres de
+  control (excepto el salto de línea en descripciones) y los de formato bidi
+  (U+202A–U+202E, U+2066–U+2069, U+200E/U+200F) → 422 `VALIDATION_ERROR` con
+  `details.field`. Una sola función compartida en `backend/internal/platform/text`.
+- **Moderación en la base:** un trigger (migración 00008) impide que `app_api`, sin
+  `app.is_admin`, cambie `deleted_at`, `moderation_note` o entre o salga de `suspended`
+  en `events`.
+- **Fotos de lo eliminado:** al eliminar un lugar o un evento desde `/admin`, después
+  del commit se borran los archivos de sus fotos (`place_photos` / `event_photos`; nunca
+  las fotos de productos del menú). Las llaves `stores/…` y `events/…` se sirven con
+  `Cache-Control: public, max-age=3600` (ya no `immutable` por un año); `demo/…` sigue
+  igual.

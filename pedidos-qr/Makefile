@@ -22,7 +22,7 @@ else
 RACE ?= -race
 endif
 
-.PHONY: dev down db migrate migrate-test test test-go test-web lint lint-go lint-web sqlc sqlc-check seed web-install smoke load-abuse load-capacity check-env
+.PHONY: dev down db migrate migrate-test test test-go test-web lint lint-go lint-web sqlc sqlc-check seed web-install smoke load-abuse load-capacity load-plataforma check-env
 
 # .env.dev guarda la URL base de los QR (IP de tu red si WEB_BIND=0.0.0.0).
 dev: check-env
@@ -86,6 +86,12 @@ load-abuse:
 
 load-capacity:
 	cd backend && go run ./cmd/load -mode capacity -base http://localhost:3000 $(ARGS)
+
+# make load-plataforma: visitantes, dueños y un admin de la plataforma (N1 y N2) por
+# etapas hasta que algo falle; limpia al terminar. Con LOAD_TEST=true en make dev
+# para medir capacidad. Opciones: ARGS="-base http://localhost:8080 -web off -keep-going"
+load-plataforma:
+	cd backend && go run ./cmd/load -mode plataforma -base http://localhost:3000 $(ARGS)
 
 # Sin regla para el archivo .env: así -include .env no intenta crearlo y
 # los comandos que no usan la base (lint, sqlc) funcionan sin él.

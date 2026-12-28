@@ -1,8 +1,10 @@
-// Package event lee los eventos públicos (contracts.md N1.2 y N1.3). En N1 la
-// API solo lee; crear eventos llega en N4.
+// Package event lee los eventos públicos (contracts.md N1.2 y N1.3) y, desde
+// N2, deja que cada persona cree y edite los suyos (me.go, contracts.md N2.4).
 //
-// No lee ciudades: las ciudades publicadas le llegan del módulo city como
-// lista de IDs, y solo devuelve eventos de esas ciudades.
+// La parte pública no lee ciudades: las ciudades publicadas le llegan del
+// módulo city como lista de IDs, y solo devuelve eventos de esas ciudades.
+// La parte de la persona sí lee la ruta y el nombre de la ciudad (me.sql),
+// porque city importa event y no puede ser al revés.
 package event
 
 import (
@@ -39,6 +41,9 @@ type Event struct {
 	CityID      uuid.UUID
 	StoreID     *uuid.UUID // lugar donde ocurre, si lo hay (puede no ser visible)
 	UpdatedAt   time.Time
+	// LocationKind es "in_person" o "virtual". JoinURL solo existe si es virtual.
+	LocationKind string
+	JoinURL      *string
 	// En listados solo la primera foto; en la página, hasta place.PhotoLimit.
 	Photos []place.Photo
 
@@ -126,6 +131,7 @@ func fromRow(r eventdb.GetVisibleEventRow) Event {
 		StartsAt: r.StartsAt, EndsAt: r.EndsAt, Timezone: r.Timezone, VenueName: r.VenueName,
 		Address: r.Address, Lat: place.Float(r.Lat), Lng: place.Float(r.Lng), Color: r.PageColor,
 		IsExample: r.IsExample, CityID: r.CityID, StoreID: r.StoreID, UpdatedAt: r.UpdatedAt,
+		LocationKind: r.LocationKind, JoinURL: r.JoinUrl,
 		limits: r.Limits,
 	}
 }

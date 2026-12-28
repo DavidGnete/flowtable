@@ -8,16 +8,30 @@ Un local (restaurante, bar, papelería, cualquier tienda) sube sus productos en 
 
 ## 2. Cómo arrancarla
 
-Desde `pedidos-qr/`, en PowerShell:
+1. **Abre Docker Desktop** y espera a que diga que está corriendo.
+2. Desde `pedidos-qr/`, en PowerShell:
 
 ```powershell
 make dev      # base de datos, API y web; déjalo corriendo
-make seed     # en otra terminal: crea los 3 locales de ejemplo e imprime sus enlaces y un QR
+make seed     # en otra terminal (solo la primera vez o para restaurar los ejemplos):
+              # Medellín, 10 lugares, 4 eventos, personas de prueba y los locales del menú
 ```
 
-- **Computador:** http://localhost:3000/panel
-- **Celular:** conéctalo al **mismo Wi-Fi** y usa la IP del computador: `http://192.168.6.175:3000/...` (`make dev` detecta la IP y la deja en `.env.dev`). Si el celular no carga, permite el puerto 3000 en el Firewall de Windows para redes privadas.
-- Para escanear con el celular, usa el QR que imprime `make seed` o los de la pantalla **Puntos QR** del panel.
+3. Abre **http://localhost:3000** en el computador. Arriba, la barra oscura "Persona de prueba" sirve para elegir quién eres (Laura, Andrés, Sofía o Admin) y para ir a Inicio, Publicar, Mi panel y Admin.
+
+| Pantalla | Enlace |
+|---|---|
+| Inicio | http://localhost:3000 |
+| Medellín | http://localhost:3000/medellin |
+| Publicar un lugar o evento | http://localhost:3000/publicar |
+| Panel del dueño | http://localhost:3000/panel |
+| Administración (como "Admin (prueba)") | http://localhost:3000/admin |
+
+**Solo tu computador (lo normal, en cualquier red).** Con `WEB_BIND=127.0.0.1` en `.env`, la web, la API y la base solo aceptan conexiones de este equipo, sin importar a qué Wi-Fi estés conectado, y los enlaces y QR usan `http://localhost:3000`. Es lo seguro en redes públicas: mientras no haya login, cualquiera que entrara podría ser "Admin (prueba)".
+
+**Probar desde el celular (solo en una red privada de confianza, como tu casa).** Cambia a `WEB_BIND=0.0.0.0` en `.env`, marca la red como **Privada** en Windows, permite el puerto 3000 en el firewall para redes privadas y reinicia `make dev`. Este detecta la IP y la deja en `.env.dev`, y luego abres `http://<IP del computador>:3000` desde el celular. Al salir de esa red, vuelve a `127.0.0.1`.
+
+Para detenerla: `Ctrl + C` en la terminal de `make dev`, o `make down`.
 
 Otros comandos útiles:
 
@@ -25,7 +39,7 @@ Otros comandos útiles:
 |---|---|
 | `make seed ARGS="close pizzeria"` / `ARGS="open pizzeria"` | Cierra o abre un local de ejemplo (también `bar`, `papeleria`) |
 | `make seed ARGS=empty` | Crea un local vacío, sin productos |
-| `make smoke` | Recorre el flujo completo de forma automática (48 pasos) |
+| `make smoke` | Recorre el flujo completo de forma automática (menú digital y plataforma N2, 122 pasos) |
 | `make test` · `make lint` | Pruebas y revisión de código |
 
 > El panel sin inicio de sesión solo funciona en desarrollo (`PANEL_DEV_MODE=true` en `.env`, con `APP_ENV=development`). La configuración lo **impide** en producción.

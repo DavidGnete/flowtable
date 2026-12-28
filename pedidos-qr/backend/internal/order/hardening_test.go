@@ -28,9 +28,7 @@ func TestMalformedQRDoesNotTouchLimiter(t *testing.T) {
 		body.QRToken = bad
 		wantError(t, e.post(t, uuid.NewString(), body), http.StatusNotFound, "QR_NOT_FOUND")
 	}
-	e.svc.limiter.mu.Lock()
-	n := len(e.svc.limiter.hits)
-	e.svc.limiter.mu.Unlock()
+	n := e.svc.limiter.Len()
 	if n != 0 {
 		t.Fatalf("el limitador guardó %d llaves con tokens mal formados", n)
 	}
@@ -39,8 +37,8 @@ func TestMalformedQRDoesNotTouchLimiter(t *testing.T) {
 func TestRateLimiterKeyCap(t *testing.T) {
 	now := time.Unix(1_000_000, 0)
 	l := newRateLimiter(10, time.Minute)
-	l.now = func() time.Time { return now }
-	l.maxKeys = 4
+	l.SetClock(func() time.Time { return now })
+	l.SetMaxKeys(4)
 	if !l.Allow("a", "b") || !l.Allow("c", "d") {
 		t.Fatal("con espacio debería admitir")
 	}
@@ -50,16 +48,16 @@ func TestRateLimiterKeyCap(t *testing.T) {
 	if !l.Allow("a", "b") {
 		t.Fatal("las llaves existentes siguen funcionando")
 	}
-	if len(l.hits) != 4 {
-		t.Fatalf("llaves = %d", len(l.hits))
+	if l.Len() != 4 {
+		t.Fatalf("llaves = %d", l.Len())
 	}
 	// Pasada la ventana, la limpieza libera espacio.
 	now = now.Add(2 * time.Minute)
 	if !l.Allow("e") {
 		t.Fatal("tras la ventana debería admitir")
 	}
-	if len(l.hits) != 1 {
-		t.Fatalf("llaves tras limpiar = %d", len(l.hits))
+	if l.Len() != 1 {
+		t.Fatalf("llaves tras limpiar = %d", l.Len())
 	}
 }
 

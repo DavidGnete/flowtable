@@ -18,7 +18,7 @@ var errPlatformEnv = errors.New("los datos de la plataforma solo se cargan con A
 
 // platformSummary cuenta lo que dejó el seed de la plataforma.
 type platformSummary struct {
-	Departments, Cities, Places, Events int
+	Departments, Cities, Places, Events, Persons int
 }
 
 // seedPlatform carga departamentos, ciudades, lugares y eventos de ejemplo
@@ -28,6 +28,9 @@ type platformSummary struct {
 // DANE o slug) y se actualiza; fotos, horarios y días especiales de los
 // lugares y eventos de ejemplo se reemplazan. Nunca toca un lugar o evento que
 // no esté marcado como ejemplo.
+//
+// También crea las personas de prueba (N2): los lugares y eventos de ejemplo
+// son de Laura (membership owner, created_by y owner_user_id).
 func seedPlatform(ctx context.Context) (platformSummary, error) {
 	var sum platformSummary
 	if os.Getenv("APP_ENV") != "development" {
@@ -44,6 +47,19 @@ func seedPlatform(ctx context.Context) (platformSummary, error) {
 	defer pool.Close()
 
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		persons := map[string]uuid.UUID{}
+		for _, p := range seedPersons {
+			id, err := upsertPerson(ctx, tx, p)
+			if err != nil {
+				return fmt.Errorf("persona %s: %w", p.Name, err)
+			}
+			persons[p.Email] = id
+		}
+		ownerID, ok := persons[seedOwnerEmail]
+		if !ok {
+			return fmt.Errorf("falta la persona %s en los datos", seedOwnerEmail)
+		}
+
 		depts := map[string]uuid.UUID{}
 		for _, d := range seedDepartments {
 			id, err := upsertDepartment(ctx, tx, d)
@@ -72,7 +88,7 @@ func seedPlatform(ctx context.Context) (platformSummary, error) {
 
 		places := map[string]uuid.UUID{}
 		for _, p := range seedPlaces {
-			id, err := upsertPlace(ctx, tx, cityID, p)
+			id, err := upsertPlace(ctx, tx, cityID, ownerID, p)
 			if err != nil {
 				return fmt.Errorf("lugar %s: %w", p.Slug, err)
 			}
@@ -88,14 +104,14 @@ func seedPlatform(ctx context.Context) (platformSummary, error) {
 				}
 				storeID = &id
 			}
-			if err := upsertEvent(ctx, tx, cityID, storeID, e); err != nil {
+			if err := upsertEvent(ctx, tx, cityID, storeID, ownerID, e); err != nil {
 				return fmt.Errorf("evento %s: %w", e.Slug, err)
 			}
 		}
 
 		sum = platformSummary{
 			Departments: len(depts), Cities: len(cities),
-			Places: len(places), Events: len(seedEvents),
+			Places: len(places), Events: len(seedEvents), Persons: len(persons),
 		}
 		return nil
 	})
@@ -129,29 +145,56 @@ RETURNING id`
 	return id, err
 }
 
-// upsertPlace crea o actualiza un lugar de ejemplo publicado y reemplaza sus
-// fotos, horarios y días especiales. Si ya hay un local con esa ruta que no es
-// de ejemplo, falla sin tocarlo.
-func upsertPlace(ctx context.Context, tx pgx.Tx, cityID uuid.UUID, p placeSpec) (uuid.UUID, error) {
+// upsertPerson crea o actualiza una persona de prueba, buscándola por correo.
+// Si ya hay un usuario con ese correo que no es de prueba, falla sin tocarlo.
+func upsertPerson(ctx context.Context, tx pgx.Tx, p personSpec) (uuid.UUID, error) {
+	const q = `
+INSERT INTO users (email, name, password_hash, is_dev, is_platform_admin)
+VALUES ($1, $2, $3, true, $4)
+ON CONFLICT (email) DO UPDATE
+   SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash,
+       is_platform_admin = EXCLUDED.is_platform_admin
+ WHERE users.is_dev
+RETURNING id`
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, q, p.Email, p.Name, devPasswordHash, p.Admin).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, fmt.Errorf("ya existe un usuario %q que no es de prueba; no se toca", p.Email)
+	}
+	return id, err
+}
+
+// upsertPlace crea o actualiza un lugar de ejemplo publicado, de ownerID
+// (created_by y membership owner), y reemplaza sus fotos, horarios y días
+// especiales. Vuelve a dejarlo visible aunque un administrador lo haya
+// ocultado o eliminado. Si ya hay un local con esa ruta que no es de
+// ejemplo, falla sin tocarlo.
+func upsertPlace(ctx context.Context, tx pgx.Tx, cityID, ownerID uuid.UUID, p placeSpec) (uuid.UUID, error) {
 	const q = `
 INSERT INTO stores (slug, name, city_id, place_type, description, address, lat, lng,
-                    page_color, status, published_at, is_example, limits)
-VALUES ($1, $2, $3, $4, $5, $6, $7::float8, $8::float8, $9, 'published', now(), true, '{"photos": 3}')
+                    page_color, status, published_at, is_example, limits, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7::float8, $8::float8, $9, 'published', now(), true, '{"photos": 3}', $10)
 ON CONFLICT (slug) DO UPDATE
    SET name = EXCLUDED.name, city_id = EXCLUDED.city_id, place_type = EXCLUDED.place_type,
        description = EXCLUDED.description, address = EXCLUDED.address,
        lat = EXCLUDED.lat, lng = EXCLUDED.lng, page_color = EXCLUDED.page_color,
        status = 'published', published_at = coalesce(stores.published_at, now()),
-       is_active = true, limits = EXCLUDED.limits
+       is_active = true, limits = EXCLUDED.limits, created_by = EXCLUDED.created_by,
+       deleted_at = NULL, moderation_note = ''
  WHERE stores.is_example
 RETURNING id`
 	var id uuid.UUID
-	err := tx.QueryRow(ctx, q, p.Slug, p.Name, cityID, p.Type, p.Description, p.Address, p.Lat, p.Lng, p.Color).Scan(&id)
+	err := tx.QueryRow(ctx, q, p.Slug, p.Name, cityID, p.Type, p.Description, p.Address, p.Lat, p.Lng, p.Color, ownerID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, fmt.Errorf("ya existe un local %q que no es de ejemplo; no se toca", p.Slug)
 	}
 	if err != nil {
 		return uuid.Nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO memberships (store_id, user_id, role) VALUES ($1, $2, 'owner')
+ON CONFLICT (store_id, user_id) DO UPDATE SET role = 'owner'`, id, ownerID); err != nil {
+		return uuid.Nil, fmt.Errorf("dueña: %w", err)
 	}
 
 	// El rol dueño de las tablas no pasa por RLS (no hay FORCE), pero se fija
@@ -197,27 +240,32 @@ VALUES ($1, (now() AT TIME ZONE $2)::date + $3::int, $4, nullif($5, '')::time, n
 
 // upsertEvent crea o actualiza un evento de ejemplo publicado. Sus fechas se
 // recalculan en cada corrida, relativas a hoy en la hora de Colombia, para
-// que los próximos nunca se venzan.
-func upsertEvent(ctx context.Context, tx pgx.Tx, cityID uuid.UUID, storeID *uuid.UUID, e eventSpec) error {
+// que los próximos nunca se venzan. Es de ownerID (owner_user_id), presencial,
+// y vuelve a quedar visible aunque un administrador lo haya ocultado o
+// eliminado.
+func upsertEvent(ctx context.Context, tx pgx.Tx, cityID uuid.UUID, storeID *uuid.UUID, ownerID uuid.UUID, e eventSpec) error {
 	const q = `
 INSERT INTO events (city_id, store_id, slug, title, description, host_name, venue_name, address,
-                    lat, lng, page_color, starts_at, ends_at, timezone, status, published_at, is_example)
+                    lat, lng, page_color, starts_at, ends_at, timezone, status, published_at, is_example,
+                    owner_user_id)
 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, $9::float8, $10::float8, $15,
         (((now() AT TIME ZONE $14)::date + $11::int) + $12::time) AT TIME ZONE $14,
         ((((now() AT TIME ZONE $14)::date + $11::int) + $12::time) AT TIME ZONE $14) + make_interval(mins => $13::int),
-        $14, 'published', now(), true)
+        $14, 'published', now(), true, $16::uuid)
 ON CONFLICT (slug) DO UPDATE
    SET city_id = EXCLUDED.city_id, store_id = EXCLUDED.store_id, title = EXCLUDED.title,
        description = EXCLUDED.description, host_name = EXCLUDED.host_name,
        venue_name = EXCLUDED.venue_name, address = EXCLUDED.address,
        lat = EXCLUDED.lat, lng = EXCLUDED.lng, page_color = EXCLUDED.page_color,
        starts_at = EXCLUDED.starts_at, ends_at = EXCLUDED.ends_at, timezone = EXCLUDED.timezone,
-       status = 'published', published_at = coalesce(events.published_at, now()), updated_at = now()
+       status = 'published', published_at = coalesce(events.published_at, now()), updated_at = now(),
+       owner_user_id = EXCLUDED.owner_user_id, location_kind = 'in_person', join_url = NULL,
+       deleted_at = NULL, moderation_note = ''
  WHERE events.is_example
 RETURNING id`
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, q, cityID, storeID, e.Slug, e.Title, e.Description, e.HostName,
-		e.VenueName, e.Address, e.Lat, e.Lng, e.InDays, e.StartTime, e.Minutes, seedTimezone, e.Color).Scan(&id)
+		e.VenueName, e.Address, e.Lat, e.Lng, e.InDays, e.StartTime, e.Minutes, seedTimezone, e.Color, ownerID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("ya existe un evento %q que no es de ejemplo; no se toca", e.Slug)
 	}

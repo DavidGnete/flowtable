@@ -93,6 +93,35 @@ describe("JSON-LD", () => {
     });
   });
 
+  it("evento presencial: Offline y Place", () => {
+    const ld = eventJsonLd({ ...event("festival-de-cometas"), locationKind: "in_person", joinUrl: null }, prod);
+    expect(ld.eventAttendanceMode).toBe("https://schema.org/OfflineEventAttendanceMode");
+    expect(ld.location).toMatchObject({ "@type": "Place" });
+  });
+
+  it("evento virtual: Online y VirtualLocation con el enlace", () => {
+    const e = {
+      ...event("festival-de-cometas"),
+      locationKind: "virtual" as const,
+      joinUrl: "https://meet.google.com/abc-defg-hij?x=</script>",
+      address: "",
+      lat: null,
+      lng: null,
+      place: null,
+    };
+    const ld = eventJsonLd(e, prod);
+    expect(ld.eventAttendanceMode).toBe("https://schema.org/OnlineEventAttendanceMode");
+    expect(ld.location).toEqual({ "@type": "VirtualLocation", url: "https://meet.google.com/abc-defg-hij?x=%3C/script%3E" });
+    // Aunque el enlace o el texto traigan "</script>", el JSON no cierra la etiqueta.
+    const out = serializeJsonLd({ ...ld, description: "</script><script>alert(1)</script>" });
+    expect(out).not.toContain("<");
+  });
+
+  it("evento virtual con enlace inválido: sin url", () => {
+    const e = { ...event("festival-de-cometas"), locationKind: "virtual" as const, joinUrl: "javascript:alert(1)" };
+    expect(eventJsonLd(e, prod).location).toEqual({ "@type": "VirtualLocation" });
+  });
+
   it("ciudad: ItemList con la URL de cada lugar", () => {
     const ld = cityJsonLd({ slug: "medellin", name: "Medellín" }, [{ name: "Fonda La Palma", slug: "fonda-la-palma" }], prod);
     expect(ld).toMatchObject({

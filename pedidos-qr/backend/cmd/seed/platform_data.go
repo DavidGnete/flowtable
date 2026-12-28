@@ -252,3 +252,28 @@ var seedEvents = []eventSpec{
 		Photos: []photoSpec{{"demo/pl-caminata-al-amanecer-1.svg", "Dos personas caminan hacia el sol que sale entre montañas"}},
 	},
 }
+
+// personSpec es una persona de prueba (users.is_dev): se elige sin contraseña
+// en desarrollo (X-Dev-Person / cookie dev_person) y la API la rechaza fuera
+// de desarrollo. password_hash no es un hash válido: nunca puede iniciar
+// sesión cuando llegue el login (N5).
+type personSpec struct {
+	Email string // @example.invalid: nunca es un correo real
+	Name  string
+	Admin bool // users.is_platform_admin
+}
+
+// seedPersons son las personas de prueba de N2 (contracts.md N2.2).
+var seedPersons = []personSpec{
+	{Email: "laura.prueba@example.invalid", Name: "Laura (prueba)"},
+	{Email: "andres.prueba@example.invalid", Name: "Andrés (prueba)"},
+	{Email: "sofia.prueba@example.invalid", Name: "Sofía (prueba)"},
+	{Email: "admin.prueba@example.invalid", Name: "Admin (prueba)", Admin: true},
+}
+
+// seedOwnerEmail es la dueña de los lugares y eventos de ejemplo.
+const seedOwnerEmail = "laura.prueba@example.invalid"
+
+// devPasswordHash marca a las personas de prueba: no es un hash argon2id, así
+// que ninguna contraseña coincide.
+const devPasswordHash = "!dev-no-login" // #nosec G101 -- marca fija, no es una contraseña

@@ -6,7 +6,7 @@ import type { Metadata, MetadataRoute } from "next";
 import { imageURL } from "@/lib/images";
 
 import { isIndexable, platformName, publicBaseURL } from "./config";
-import type { CityCard, EventDetail, PlaceCard, PlaceDetail, Weekday } from "./types";
+import { isVirtualEvent, virtualJoinLink, type CityCard, type EventDetail, type PlaceCard, type PlaceDetail, type Weekday } from "./types";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -213,6 +213,17 @@ export function placeJsonLd(place: PlaceDetail, env: Env = process.env): JsonLd 
 }
 
 export function eventJsonLd(event: EventDetail, env: Env = process.env): JsonLd {
+  // Virtual (N2.4): VirtualLocation con el enlace, solo si es https válido.
+  const virtual = isVirtualEvent(event);
+  const where = virtual
+    ? compact({ "@type": "VirtualLocation", url: virtualJoinLink(event.joinUrl)?.href })
+    : compact({
+        "@type": "Place",
+        name: event.place?.name || event.venueName || event.city.name,
+        ...(event.place ? { url: absoluteURL(placePath(event.city, event.place.slug), env) } : {}),
+        address: postalAddress(event.address, event.city.name),
+        geo: geo(event.lat, event.lng),
+      });
   return compact({
     "@context": "https://schema.org",
     "@type": "Event",
@@ -222,15 +233,11 @@ export function eventJsonLd(event: EventDetail, env: Env = process.env): JsonLd 
     startDate: event.startsAt,
     endDate: event.endsAt,
     eventStatus: "https://schema.org/EventScheduled",
-    eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+    eventAttendanceMode: virtual
+      ? "https://schema.org/OnlineEventAttendanceMode"
+      : "https://schema.org/OfflineEventAttendanceMode",
     image: images(event.photos, env),
-    location: compact({
-      "@type": "Place",
-      name: event.place?.name || event.venueName || event.city.name,
-      ...(event.place ? { url: absoluteURL(placePath(event.city, event.place.slug), env) } : {}),
-      address: postalAddress(event.address, event.city.name),
-      geo: geo(event.lat, event.lng),
-    }),
+    location: where,
     organizer: event.hostName ? { "@type": "Organization", name: event.hostName } : undefined,
   });
 }

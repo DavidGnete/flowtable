@@ -1,5 +1,6 @@
 -- Lugares públicos (contracts.md N1.2). stores no tiene RLS: aquí solo se
--- leen sus columnas públicas y siempre con status = 'published'.
+-- leen sus columnas públicas y siempre con status = 'published' y sin
+-- deleted_at (lo eliminado por un administrador nunca es público, N2.1).
 --
 -- Un lugar es visible si está publicado, activo, en una ciudad publicada y
 -- tiene al menos una foto. Las ciudades publicadas llegan del módulo city
@@ -20,9 +21,9 @@ SELECT s.id, s.slug, s.name, s.place_type::text AS place_type, s.description,
        s.page_color, s.address, s.lat, s.lng,
        s.is_example, s.timezone, s.city_id::uuid AS city_id, s.menu_enabled,
        s.limits,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY(@city_ids::uuid[])
   AND (sqlc.narg(place_type)::text IS NULL OR s.place_type = sqlc.narg(place_type)::text)
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
@@ -32,7 +33,7 @@ LIMIT @max_rows OFFSET @skip_rows;
 -- name: CountVisiblePlaces :one
 SELECT count(*)::int
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY(@city_ids::uuid[])
   AND (sqlc.narg(place_type)::text IS NULL OR s.place_type = sqlc.narg(place_type)::text)
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id);
@@ -40,7 +41,7 @@ WHERE s.status = 'published' AND s.is_active
 -- name: CountVisiblePlacesByType :many
 SELECT s.place_type::text AS place_type, count(*)::int AS places
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY(@city_ids::uuid[])
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
 GROUP BY s.place_type;
@@ -51,10 +52,10 @@ SELECT s.id, s.slug, s.name, s.place_type::text AS place_type, s.description,
        s.page_color, s.address, s.lat, s.lng,
        s.is_example, s.timezone, s.city_id::uuid AS city_id, s.menu_enabled,
        s.limits,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
 WHERE s.slug = @slug AND s.city_id = @city_id
-  AND s.status = 'published' AND s.is_active
+  AND s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id);
 
 -- name: GetVisiblePlaceByID :one
@@ -62,17 +63,17 @@ SELECT s.id, s.slug, s.name, s.place_type::text AS place_type, s.description,
        s.page_color, s.address, s.lat, s.lng,
        s.is_example, s.timezone, s.city_id::uuid AS city_id, s.menu_enabled,
        s.limits,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
 WHERE s.id = @id AND s.city_id = ANY(@city_ids::uuid[])
-  AND s.status = 'published' AND s.is_active
+  AND s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id);
 
 -- name: ListVisiblePlacesForSitemap :many
 SELECT s.slug, s.place_type::text AS place_type, s.city_id::uuid AS city_id,
-       GREATEST(s.created_at, s.published_at)::timestamptz AS updated_at
+       s.updated_at
 FROM stores s
-WHERE s.status = 'published' AND s.is_active
+WHERE s.status = 'published' AND s.is_active AND s.deleted_at IS NULL
   AND s.city_id = ANY(@city_ids::uuid[])
   AND EXISTS (SELECT 1 FROM place_photos p WHERE p.store_id = s.id)
 ORDER BY s.city_id, s.slug

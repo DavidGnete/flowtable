@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/netip"
@@ -15,28 +16,47 @@ import (
 //
 // Sin proxies de confianza no cambia nada. Los límites por IP (pedidos,
 // conexiones) leen r.RemoteAddr y así funcionan igual detrás de un balanceador.
+//
+// Además marca en el contexto que la conexión viene de un proxy de confianza
+// (FromTrustedProxy): solo entonces valen las demás cabeceras X-Forwarded-*.
+//
+// Esto solo es seguro si cada proxy de confianza reemplaza el
+// X-Forwarded-For del cliente en vez de reenviarlo: Caddy lo hace
+// (deploy/caddy/Caddyfile, client_ip) y Next, cuando es la entrada en
+// desarrollo, lo borra (frontend/proxy.ts).
 func RealIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if len(trusted) == 0 {
 			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if ip, ok := clientIP(r, trusted); ok {
-				r2 := r.Clone(r.Context())
-				r2.RemoteAddr = net.JoinHostPort(ip.String(), "0")
-				next.ServeHTTP(w, r2)
+			peer, ok := parseHostIP(r.RemoteAddr)
+			if !ok || !isTrusted(peer, trusted) {
+				next.ServeHTTP(w, r)
 				return
 			}
-			next.ServeHTTP(w, r)
+			r2 := r.Clone(context.WithValue(r.Context(), trustedProxyKey{}, true))
+			if ip, ok := clientIP(r, trusted); ok {
+				r2.RemoteAddr = net.JoinHostPort(ip.String(), "0")
+			}
+			next.ServeHTTP(w, r2)
 		})
 	}
 }
 
+type trustedProxyKey struct{}
+
+// FromTrustedProxy dice si la petición llegó desde uno de TRUSTED_PROXIES
+// (lo marca RealIP). Sin eso, las cabeceras X-Forwarded-* las escribió el
+// cliente y no se creen.
+func FromTrustedProxy(r *http.Request) bool {
+	v, _ := r.Context().Value(trustedProxyKey{}).(bool)
+	return v
+}
+
+// clientIP toma de X-Forwarded-For la IP del cliente. Solo se llama cuando la
+// conexión viene de un proxy de confianza.
 func clientIP(r *http.Request, trusted []netip.Prefix) (netip.Addr, bool) {
-	peer, ok := parseHostIP(r.RemoteAddr)
-	if !ok || !isTrusted(peer, trusted) {
-		return netip.Addr{}, false
-	}
 	// Todas las cabeceras X-Forwarded-For, en orden, como una sola lista.
 	var hops []string
 	for _, v := range r.Header.Values("X-Forwarded-For") {

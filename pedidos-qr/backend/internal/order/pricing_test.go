@@ -293,7 +293,7 @@ func TestNextPaymentEvents(t *testing.T) {
 func TestRateLimiter(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	l := newRateLimiter(3, time.Minute)
-	l.now = func() time.Time { return now }
+	l.SetClock(func() time.Time { return now })
 	for i := range 3 {
 		if !l.Allow("ip:a", "qr:x") {
 			t.Fatalf("intento %d rechazado", i+1)

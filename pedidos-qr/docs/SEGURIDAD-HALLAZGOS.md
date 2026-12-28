@@ -217,3 +217,27 @@ Hoy esto es aceptable porque el modo de desarrollo es solo local. Debe quedar re
 | 20 streams de caja en un local de prueba más uno | el 21 recibe 429 (M1) |
 
 No se creó ningún dato: las pruebas de pedidos usaron tokens de QR inválidos y la de `POST /stores`, un tipo de negocio inválido. Los streams se abrieron sobre un local `smoke-*` durante unos segundos.
+
+## Ola 2: plataforma N2 (28 de diciembre de 2026)
+
+Revisión de código (`n2-security`), ataque autorizado contra la app local (`qa-ataque`) y
+fuzzing nativo de Go (`qa-fuzz`, 18 objetivos, más de 11 millones de entradas). Todo
+**[Verificado]** y **corregido**.
+
+| Gravedad | Hallazgo | Corrección |
+|---|---|---|
+| Alta | El límite por IP se saltaba cambiando `X-Forwarded-For` a través del rewrite de Next (170 peticiones, 0 frenadas) | `frontend/proxy.ts` borra los encabezados de IP del cliente cuando Next es la entrada (fuera de producción; allí Caddy los reemplaza). Ahora: 120 pasan y 50 dan 429 |
+| Media | Crear eventos sin límite y sin tope total por persona (ocupar rutas de negocios reales) | 10 creaciones por minuto y 20 lugares / 50 eventos por persona (`internal/platform/limits`) |
+| Media | Fotos de lo eliminado se seguían sirviendo con caché de un año | Se borran al eliminar; caché de 1 hora para `stores/` y `events/` |
+| Baja | Textos de eventos sin limpiar de control y bidi; luego U+061C en todos los textos | `internal/platform/text` rechaza control y todo `Bidi_Control` |
+| Baja | Un dueño podía, en la base, quitarse la suspensión de un evento | Trigger `events_protect_moderation` (migración 00008) |
+| Baja | NUL en slugs y en `q` de admin daba 500 | `httpx.ValidSlug` / `ValidText`: 404 o 400 |
+| Baja | `SameOrigin` confiaba en `X-Forwarded-Host` de cualquiera | Solo si viene de un proxy de confianza |
+| Baja | `joinUrl` aceptaba caracteres invisibles (`…/\u202Egpj.exe`) | Rechaza `unicode.Cf` |
+| Baja | `parseTime` aceptaba `+24:60` y horas de un dígito; zonas no canónicas (`America/./Bogota`) | RFC 3339 estricto, desfase ≤ ±14 h y forma canónica de zona |
+| Baja (menú) | Impuesto negativo con centavos sueltos; desborde de `int64` con un precio enorme | `Compute` acota la base a la línea y revisa el tope antes de sumar |
+
+Resistió: edición cruzada, escalada a admin, asignación masiva de campos, CSRF desde el
+navegador, SQL, XSS almacenado (HTML, `<title>`, meta y JSON-LD), archivos maliciosos y bombas
+de descompresión, salir de la carpeta de imágenes, carreras sobre los topes y las rutas, y
+fugas en las APIs públicas.

@@ -152,6 +152,17 @@ func printPlatform(base string, s platformSummary) {
 		}
 		fmt.Printf("  %-10s %s/%s (%s)\n", c.Name, base, c.Slug, state)
 	}
+	fmt.Printf("  %d personas de prueba (elígelas arriba en /publicar, /panel o /admin):\n", s.Persons)
+	for _, p := range seedPersons {
+		note := ""
+		switch {
+		case p.Admin:
+			note = " (administradora)"
+		case p.Email == seedOwnerEmail:
+			note = " (dueña de los lugares y eventos de ejemplo)"
+		}
+		fmt.Printf("    %s%s\n", p.Name, note)
+	}
 	fmt.Println()
 }
 

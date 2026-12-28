@@ -36,6 +36,15 @@ func newClient(base string, timeout time.Duration) *client {
 	}
 }
 
+// limitConns pone un tope de conexiones abiertas a la vez contra la app (0:
+// sin tope). Las peticiones que no alcanzan conexión esperan en el cliente, y
+// esa espera cuenta en el tiempo medido.
+func (c *client) limitConns(n int) {
+	if tr, ok := c.http.Transport.(*http.Transport); ok {
+		tr.MaxConnsPerHost = n
+	}
+}
+
 // resp es una respuesta ya leída.
 type resp struct {
 	Status int
@@ -95,6 +104,11 @@ func (c *client) do(ctx context.Context, method, path string, body any, w who) r
 		rd = bytes.NewReader(data)
 		ct = "application/json"
 	}
+	return c.doRaw(ctx, method, path, ct, rd, w)
+}
+
+// doRaw envía un cuerpo ya armado (p. ej. multipart) con su Content-Type.
+func (c *client) doRaw(ctx context.Context, method, path, ct string, rd io.Reader, w who) resp {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, rd)
 	if err != nil {
 		return resp{Err: err}

@@ -10,7 +10,53 @@ import { LocationMap } from "@/components/plataforma/maps";
 import { pageTheme } from "@/lib/plataforma/colors";
 import { breadcrumbJsonLd, eventJsonLd } from "@/lib/plataforma/seo";
 import { calendarTile, formatEventSchedule, timeZoneLabel } from "@/lib/plataforma/time";
-import type { EventDetail } from "@/lib/plataforma/types";
+import { isVirtualEvent, virtualJoinLink, type EventDetail } from "@/lib/plataforma/types";
+
+/**
+ * Evento virtual (N2.6): "Evento virtual" en lugar de la dirección, sin mapa,
+ * y el botón "Ir al evento" con el dominio a la vista. El enlace lo escribe
+ * quien organiza: se abre en otra pestaña, sin Referer ni acceso a esta
+ * página, y sin pasarle reputación (nofollow ugc).
+ */
+function VirtualLocation({ event }: { event: EventDetail }) {
+  const link = virtualJoinLink(event.joinUrl);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-4">
+        <div aria-hidden="true" className="flex size-[58px] flex-none items-center justify-center rounded-[14px] bg-white">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#17231F" strokeWidth="2" strokeLinejoin="round">
+            <rect x="2.5" y="6" width="13" height="12" rx="2.5" />
+            <path d="M15.5 10.5 21.5 7v10l-6-3.5Z" />
+          </svg>
+        </div>
+        <div className="flex min-w-0 flex-col">
+          <span className={`${TITLE_FONT} text-[22px] leading-tight font-bold`}>Evento virtual</span>
+          {event.venueName ? <span className="text-[17px]">{event.venueName}</span> : null}
+        </div>
+      </div>
+      {event.ended ? null : link ? (
+        <div className="flex flex-col gap-1.5">
+          <a
+            href={link.href}
+            target="_blank"
+            rel="noopener noreferrer nofollow ugc"
+            className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-[14px] bg-white px-5 text-lg font-bold text-[#17231F] no-underline shadow-[0_6px_18px_rgba(0,0,0,0.12)] hover:underline md:w-auto md:self-start"
+          >
+            Ir al evento
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+            </svg>
+          </a>
+          <span className="text-[15px]">
+            Se abre en <strong>{link.host}</strong>
+          </span>
+        </div>
+      ) : (
+        <p className="m-0 text-[17px]">El enlace del evento todavía no está disponible.</p>
+      )}
+    </div>
+  );
+}
 
 export function EventView({ event, now }: { event: EventDetail; now: Date }) {
   const theme = pageTheme(event.color);
@@ -19,6 +65,7 @@ export function EventView({ event, now }: { event: EventDetail; now: Date }) {
   const tile = calendarTile(event.startsAt, event.timezone);
   const tz = timeZoneLabel(event.startsAt, event.timezone);
   const cityPath = `/${event.city.slug}`;
+  const virtual = isVirtualEvent(event);
 
   return (
     <div className="flex flex-1 flex-col" style={{ backgroundColor: theme.bg, color: theme.text }}>
@@ -88,8 +135,10 @@ export function EventView({ event, now }: { event: EventDetail; now: Date }) {
               </div>
             </div>
 
-            {/* Lugar */}
-            {event.venueName || event.address ? (
+            {/* Lugar: virtual (enlace, sin mapa) o presencial */}
+            {virtual ? (
+              <VirtualLocation event={event} />
+            ) : event.venueName || event.address ? (
               <div className="flex items-center gap-4">
                 <div aria-hidden="true" className="flex size-[58px] flex-none items-center justify-center rounded-[14px] bg-white">
                   <svg viewBox="0 0 24 24" width="28" height="28" fill={theme.pin}>
@@ -129,14 +178,16 @@ export function EventView({ event, now }: { event: EventDetail; now: Date }) {
             </section>
           ) : null}
 
-          <LocationMap
-            lat={event.lat}
-            lng={event.lng}
-            // La dirección ya está arriba, junto al lugar.
-            address=""
-            label={event.venueName || event.title}
-            theme={theme}
-          />
+          {virtual ? null : (
+            <LocationMap
+              lat={event.lat}
+              lng={event.lng}
+              // La dirección ya está arriba, junto al lugar.
+              address=""
+              label={event.venueName || event.title}
+              theme={theme}
+            />
+          )}
 
           {!event.ended ? (
             <div className="sticky bottom-0 mt-auto -mx-5 px-5 pt-3 pb-4" style={{ backgroundColor: theme.bg }}>

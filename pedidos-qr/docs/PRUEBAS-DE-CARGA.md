@@ -161,3 +161,38 @@ Pasaron las 9 comprobaciones:
 2. **`DB_MAX_CONNS` de 20 a 30 en producción**, según los núcleos de la base (hoy son 10). Está por medir.
 3. **`LOG_LEVEL=info` en producción** y no registrar como error cuando el cliente corta la conexión.
 4. **Capacidad de conexiones en vivo.** Hoy el tope es de 5.000 seguimientos por instancia y 500 por local. Un cliente real deja abierto el seguimiento 20–40 minutos, así que ese será el límite real antes que la CPU. Para crecer más allá: varias instancias de la API (el tiempo real ya usa `LISTEN/NOTIFY` de Postgres, que sirve para varias).
+
+## 3. Plataforma (N1 y N2): `make load-plataforma`
+
+Simula visitantes anónimos (ciudad, lugares, eventos, páginas, fotos, descubrir y sitemap),
+dueños (crear, fotos, editar, horario, publicar, despublicar, intentar tocar lo ajeno) y un
+admin (listar, ocultar, reactivar, eliminar). Crea sus propias personas de prueba ("Carga N2…")
+y **borra todo al terminar** (`-cleanup-only` limpia restos de una corrida cortada).
+
+```powershell
+$env:LOAD_TEST="true"; make dev            # en una terminal
+make load-plataforma ARGS="-base http://localhost:8080 -web off -keep-going"
+```
+
+Opciones: `-stages`, `-stage`, `-max-users` (1000), `-max-conns` (512), `-max-duration` (20m),
+`-owners` (0.2), `-visit-think`, `-owner-think`, `-web on|off|auto`, `-cleanup`, `-cleanup-only`.
+Una etapa falla con más de 1 % de errores, lectura pública p95 > 500 ms, escritura p95 > 2 s,
+más de 1 % de `503 BUSY` en fotos o cualquier error de correctitud (aislamiento, topes, rutas
+únicas, moderación).
+
+### Resultados (28 de diciembre de 2026, API directa, portátil de desarrollo)
+
+| Usuarios | Pet./s | Lectura p95 | Escritura p95 | Fallas |
+|---|---|---|---|---|
+| 25 | 30 | 16 ms | 51 ms | 0 % |
+| 100 | 142 | 14 ms | 64 ms | 0 % |
+| 400 | 610 | 32 ms | 211 ms | 0 % |
+| 600 | 770 | 328 ms | 645 ms | 0 % |
+| 800 | 739 | **980 ms** ✗ | 935 ms | 0 % |
+
+- **Punto de quiebre: entre 600 y 800 usuarios a la vez** (~770 peticiones por segundo). A 800
+  las lecturas pasan de 500 ms; no hubo errores, solo lentitud. API y Postgres llegan a ~5 núcleos
+  de CPU cada uno; la memoria se queda baja (API ~170 MB, base ~160 MB).
+- Cero errores de correctitud en todas las etapas: nadie vio lo de otro, ningún tope se pasó,
+  rutas únicas y lo oculto o eliminado nunca salió en público.
+- La corrida a 1000 usuarios se detuvo a pedido; queda pendiente medir con Next (`:3000`).

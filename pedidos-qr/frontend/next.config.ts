@@ -54,8 +54,9 @@ const nextConfig: NextConfig = {
     },
   },
   // Deja que un celular en la misma red local use el servidor de desarrollo
-  // (WEB_BIND=0.0.0.0). Solo aplica a `next dev`.
-  allowedDevOrigins: privateRanges,
+  // (WEB_BIND=0.0.0.0), y abrirlo como 127.0.0.1 en el propio equipo
+  // (localhost ya está permitido). Solo aplica a `next dev`.
+  allowedDevOrigins: ["127.0.0.1", ...privateRanges],
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

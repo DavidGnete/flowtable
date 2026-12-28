@@ -72,6 +72,8 @@ type stats struct {
 	checks  map[string]int // problemas de correctitud (deben quedar en 0)
 	samples map[string]string
 	board   int // pedidos más grandes que devolvió un tablero de caja
+	// limitCol es el título de la columna de límites ("429" si está vacío).
+	limitCol string
 }
 
 // boardSize anota cuántos pedidos trajo un tablero.
@@ -95,6 +97,16 @@ func (s *stats) get(name string) *metric {
 	return m
 }
 
+// rows fija el orden de las filas del informe; las que queden sin
+// peticiones no se imprimen.
+func (s *stats) rows(names ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range names {
+		s.get(n)
+	}
+}
+
 // rec registra una petición y devuelve su clase.
 func (s *stats) rec(name string, r resp, d time.Duration) kind {
 	k, why := classify(r)
@@ -111,6 +123,23 @@ func (s *stats) rec(name string, r resp, d time.Duration) kind {
 		}
 	}
 	return k
+}
+
+// recAs registra una petición ya clasificada por quien llama (p. ej. un 409
+// LIMIT_REACHED que la prueba espera cuenta como límite, no como falla).
+func (s *stats) recAs(name string, r resp, d time.Duration, k kind, why string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.get(name)
+	m.counts[k]++
+	if k == kOK {
+		m.durs = append(m.durs, d)
+		return
+	}
+	m.reasons[why]++
+	if _, ok := s.samples[name+why]; !ok && k != kLimited {
+		s.samples[name+why] = r.summary()
+	}
 }
 
 // dur registra una duración medida a mano (p. ej. pedido → caja).
@@ -162,6 +191,9 @@ type summary struct {
 	// de la prueba vienen de mesas virtuales que piden más de 10 por minuto).
 	pendingShare map[string]float64
 	count        map[string]int
+	// reasons cuenta las respuestas que no fueron 2xx por fila y motivo
+	// ("fila|409 LIMIT_REACHED").
+	reasons map[string]int
 }
 
 // print escribe la tabla de la etapa y devuelve el resumen.
@@ -169,14 +201,24 @@ func (s *stats) print(elapsed time.Duration) summary {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sum := summary{p95: map[string]time.Duration{}, failShare: map[string]float64{},
-		limitShare: map[string]float64{}, pendingShare: map[string]float64{}, count: map[string]int{}}
-	fmt.Printf("  %-26s %8s %7s %7s %7s %7s %6s %6s %6s\n", "", "total", "por s", "p50", "p95", "p99", "429", "4xx", "fallas")
+		limitShare: map[string]float64{}, pendingShare: map[string]float64{}, count: map[string]int{}, reasons: map[string]int{}}
+	limitCol := s.limitCol
+	if limitCol == "" {
+		limitCol = "429"
+	}
+	fmt.Printf("  %-26s %8s %7s %7s %7s %7s %6s %6s %6s\n", "", "total", "por s", "p50", "p95", "p99", limitCol, "4xx", "fallas")
 	for _, name := range s.order {
 		m := s.m[name]
 		slices.Sort(m.durs)
 		n := m.counts[kOK] + m.counts[kLimited] + m.counts[kBad] + m.counts[kFail]
+		if n == 0 {
+			continue
+		}
 		sum.p95[name] = pct(m.durs, 0.95)
 		sum.count[name] = n
+		for why, c := range m.reasons {
+			sum.reasons[name+"|"+why] = c
+		}
 		if n > 0 {
 			sum.failShare[name] = float64(m.counts[kFail]+m.counts[kBad]) / float64(n)
 			sum.limitShare[name] = float64(m.counts[kLimited]) / float64(n)

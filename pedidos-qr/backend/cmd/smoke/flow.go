@@ -253,6 +253,7 @@ func (f *flow) run() {
 	f.errorSteps()
 	f.r.info("16", "vencimiento a los 20 min", ownerOrders, "no verificado por tiempo")
 	f.paySteps()
+	f.plataformaSteps()
 }
 
 // 1. Salud (espera a que la API termine de reiniciar).
@@ -490,7 +491,7 @@ func (f *flow) catalogSteps() {
 		f.imageKey = out.ImageKey
 		return out.ImageKey, nil
 	})
-	f.r.step("5c", "GET /public/images/{key} (JPEG, caché inmutable)", ownerOwner, func() (string, error) {
+	f.r.step("5c", "GET /public/images/{key} (JPEG, caché de 1 hora)", ownerOwner, func() (string, error) {
 		if f.imageKey == "" {
 			return "", skip("no hay imagen")
 		}
@@ -502,7 +503,9 @@ func (f *flow) catalogSteps() {
 		if _, err := jpeg.Decode(bytes.NewReader(r.Body)); err != nil {
 			bad = append(bad, "no es un JPEG válido")
 		}
-		if cc := r.Header.Get("Cache-Control"); !strings.Contains(cc, "immutable") || !strings.Contains(cc, "max-age=31536000") {
+		// Las fotos de stores/ y events/ se guardan en caché máximo una hora, para
+		// que lo que un admin elimina deje de verse pronto (contracts.md N2.8).
+		if cc := r.Header.Get("Cache-Control"); strings.Contains(cc, "immutable") || !strings.Contains(cc, "max-age=3600") {
 			bad = append(bad, "Cache-Control="+cc)
 		}
 		if len(bad) > 0 {
